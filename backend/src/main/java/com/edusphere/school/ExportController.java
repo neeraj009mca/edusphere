@@ -49,7 +49,7 @@ public class ExportController {
   add(out,new Dataset("hostel_allocations","tenant_id,id,school_id,room_id,student_id,started_on,ended_on","id","tenant_id=?",1));
   add(out,new Dataset("payroll_records","tenant_id,id,staff_id,period_start,gross_minor,deductions_minor,net_minor,status,payment_reference","id","tenant_id=?",1));
   add(out,new Dataset("attendance_corrections","tenant_id,id,student_id,day,old_status,new_status,reason,actor,created_at","id","tenant_id=?",1));
-  add(out,new Dataset("school_branding","tenant_id,school_id,display_name,accent","school_id","tenant_id=?",1));
+  add(out,new Dataset("school_branding","tenant_id,school_id,display_name,accent,motto,initials,default_theme,density","school_id","tenant_id=?",1));
   add(out,new Dataset("academic_years","tenant_id,id,school_id,label,starts_on,ends_on,closed_at,closed_by","id","tenant_id=?",1));
   add(out,new Dataset("period_attendance","tenant_id,id,student_id,class_id,day,period,status,actor","id","tenant_id=?",1));
   add(out,new Dataset("homework_submissions","tenant_id,id,homework_id,student_id,body,submitted_at,feedback,reviewed_at,reviewed_by","id","tenant_id=?",1));
