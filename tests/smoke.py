@@ -508,4 +508,27 @@ check(all(r['status']=='EXPIRED' and r['receipt_id'] is None for r in http(path(
 http(periods+'/'+pid+'/allocate',op,'POST',{'receiptId':str(uuid.uuid4())},404)
 http(path(tc,'subscription/periods'),b,expected=403)
 check(not http(path(tb,'subscription/periods'),b),'Billing periods isolated')
+# Managed invitations are tenant scoped and provider execution is fail closed in local CI.
+invite=path(tc,'identity-invitations')
+invitation={'email':'synthetic@example.invalid','role':'TEACHER','evidenceReference':'approved-case-1'}
+http(invite,b,expected=403)
+http(invite,t,expected=403)
+http(invite,a,'POST',{**invitation,'role':'ADMIN'},400)
+http(invite,a,'POST',{**invitation,'email':'invalid'},400)
+iid=http(invite,a,'POST',invitation)['id']
+http(invite,a,'POST',{**invitation,'email':'SYNTHETIC@example.invalid'},409)
+send=root+'/platform/tenants/'+tc+'/identity-invitations/'+iid+'/send'
+http(send,a,'POST',{},403)
+http(send,op,'POST',{},503)
+check(http(invite,a)[0]['state']=='PENDING','Disabled provider never provisions a membership')
+check(not http(path(tb,'identity-invitations'),b),'Invitation data tenant isolated')
+http(invite+'/'+iid+'/cancel',a,'POST',{})
+http(invite+'/'+iid+'/cancel',a,'POST',{},409)
+check(http(invite,a)[0]['state']=='CANCELLED','Invitation cancellation retained')
+# Deactivation permanently revokes delegated school grants.
+r2=http(access+'/roles',a,'POST',{'name':'Deactivation test','permission':'STAFF_DIRECTORY_READ'})['id']
+http(access+'/grants',a,'POST',{'roleId':r2,'schoolId':sc,'subject':subject(t)})
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'false'})
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'true'})
+http(path(tc,'directory/staff'),t,expected=403)
 print(f'Integration suite: {passed} assertions passed')

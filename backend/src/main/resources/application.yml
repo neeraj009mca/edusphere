@@ -29,6 +29,8 @@ management:
       exposure:
         include: health
 edusphere:
+  invitation-user-pool: ${INVITATION_USER_POOL:}
+  invitation-region: ${INVITATION_REGION:ap-south-1}
   identity-mode: ${IDENTITY_MODE:oidc}
   cognito-clients: ${COGNITO_CLIENTS:}
   cognito-scope: ${COGNITO_SCOPE:}
