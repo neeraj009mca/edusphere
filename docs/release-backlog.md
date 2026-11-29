@@ -27,3 +27,21 @@ School engagement V22 implements school calendar, student leave approval, class-
 V23 adds administrator-reviewed monthly fee billing with roster digest, immutable run history, atomic invoice generation and exact replay. See [monthly fee billing](monthly-fee-billing.md). Scheduled generation, concession/discount policies, installment schedules and tax receipts remain outstanding.
 
 V24 adds administrative visitor check-in/check-out, admission inquiries, follow-up history and atomic conversion to the existing application workflow. See [front office](front-office.md). Public inquiry forms, messaging, gate passes and receptionist-specific permissions remain outstanding.
+
+## Enterprise audit explorer (V25)
+
+The administrator Audit page now searches the full tenant history by exact actor,
+exact action, target UUID, and inclusive UTC dates. Results are newest first, up to
+100 events per API request (25 in the web screen). A `through` ID boundary and
+exclusive `before` cursor keep new events out of an existing navigation session.
+Refresh starts a new session. IDs are decimal strings to preserve PostgreSQL bigint
+precision in browsers. Previous/Next retain filters and the same boundary.
+
+`GET /api/v1/t/{tenant}/audit-search` requires an active ADMIN membership on every
+request. Queries include tenant predicates and execute inside existing RLS context.
+V25 adds tenant-prefixed search indexes. The legacy audit API remains compatible.
+CSV export contains only the displayed page and uses existing formula escaping.
+Dates describe stored event timestamps; this is an event-boundary view, not a
+repeatable-read snapshot across requests. Existing retention/erasure can change
+historical rows. This increment does not complete custom action-level RBAC,
+production performance acceptance, or the other commercial release gates.
