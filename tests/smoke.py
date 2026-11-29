@@ -816,11 +816,32 @@ http(billing+'/commit',a,'POST',{**commit,'dueDate':str(today+timedelta(days=8))
 http(billing+'/preview',a,'POST',charge,409)
 check(len([r for r in http(path(td,'invoices'),a) if r['reference'].startswith('FEE-')])==2,'No duplicate generated invoices')
 check(not http(path(tb,'fee-billing'),b),'Batch billing tenant isolation')
+# Front office and admission inquiry conversion preserve existing application lifecycle.
+front=path(td,'front-office')
+http(front,b,expected=403)
+visit={'schoolId':sd,'visitorName':'Synthetic Visitor','purpose':'School meeting','hostName':'Office'}
+http(front+'/visits',a,'POST',{**visit,'schoolId':sb},404)
+vid=http(front+'/visits',a,'POST',visit)['id']
+check(http(front,a)['visits'][0]['checked_out_at'] is None,'Visitor check-in recorded')
+http(front+'/visits/'+vid+'/checkout',a,'POST',{})
+http(front+'/visits/'+vid+'/checkout',a,'POST',{},409)
+check(http(front,a)['visits'][0]['checked_out_at'] is not None,'Visitor checkout retained')
+inq={'schoolId':sd,'applicantName':'Synthetic Inquiry','contact':'synthetic@example.invalid','requestedGrade':'Grade 1'}
+iid=http(front+'/inquiries',a,'POST',inq)['id']
+http(front+'/inquiries/'+iid+'/followups',a,'POST',{'note':'Contacted guardian','nextContactOn':str(today+timedelta(days=3))})
+check(http(front,a)['inquiries'][0]['status']=='CONTACTED','Inquiry follow-up changes status')
+check(len(http(front+'/inquiries/'+iid+'/followups',a))==1,'Inquiry follow-up history')
+app=http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-1'})
+check(http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-1'})['id']==app['id'],'Inquiry conversion exact replay')
+http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-2'},409)
+check(any(row['id']==app['id'] and row['status']=='PENDING' for row in http(path(td,'admissions'),a)),'Conversion creates pending application only')
+check(len(http(path(td,'students'),a))==2,'Inquiry conversion does not enroll students')
+check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isolated')
 # All logical tables are explicitly catalogued and tenant-filtered.
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==81,'Complete logical export dataset catalog')
+check(len(datasets)==84,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
