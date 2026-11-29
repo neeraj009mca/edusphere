@@ -1,0 +1,15 @@
+import React,{useState} from 'react';
+import {request,tenantPath,type Row} from '../../../packages/shared/api';
+type Props={base:string;token:string;tenant:string};
+export function AdmissionsTools({base,token,tenant}:Props){
+ const [school,setSchool]=useState(''),[reference,setReference]=useState(''),[name,setName]=useState(''),[id,setId]=useState(''),[clazz,setClazz]=useState(''),[admissionNo,setAdmissionNo]=useState(''),[reason,setReason]=useState(''),[decision,setDecision]=useState('REJECTED'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<unknown>(null);
+ const uuid=(v:string)=>{if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v))throw Error('Enter a valid record ID');return v.toLowerCase()};
+ const api=(path:string,method='GET',body?:Row)=>request<unknown>(base,token,tenantPath(tenant,path),method,body);
+ const run=async(fn:()=>Promise<unknown>)=>{setError('');setResult(null);setBusy(true);try{setResult(await fn())}catch(e){setError(String(e))}finally{setBusy(false)}};
+ const btn=(label:string,fn:()=>Promise<unknown>)=><button type="button" disabled={busy} onClick={()=>void run(fn)}>{label}</button>;
+ return <div><h2>Admissions</h2><p className="muted">Record an application, then accept it into an open class or record a rejection/withdrawal. Acceptance creates a student; it does not verify admission documentation or guardian identity.</p>
+ <label>Applicant name<input maxLength={150} value={name} onChange={e=>setName(e.target.value)}/></label><label>Application reference<input maxLength={60} value={reference} onChange={e=>setReference(e.target.value)}/></label><label>Admission school ID<input value={school} onChange={e=>setSchool(e.target.value)}/></label>
+ <div className="actions">{btn('List applications',()=>api('admissions'))}{btn('Record application',()=>api('admissions','POST',{schoolId:uuid(school),reference,name}))}</div>
+ <label>Application ID<input value={id} onChange={e=>setId(e.target.value)}/></label><label>Admission class ID<input value={clazz} onChange={e=>setClazz(e.target.value)}/></label><label>Student admission number<input maxLength={40} value={admissionNo} onChange={e=>setAdmissionNo(e.target.value)}/></label><label>Admission decision reason<input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+ <label>Non-acceptance decision<select value={decision} onChange={e=>setDecision(e.target.value)}><option>REJECTED</option><option>WITHDRAWN</option></select></label><div className="actions">{btn('Accept and enroll student',()=>{if(!window.confirm('Create an active student from this application?'))throw Error('Cancelled');return api('admissions/'+uuid(id)+'/accept','POST',{classId:uuid(clazz),admissionNo,reason})})}{btn('Record admission decision',()=>api('admissions/'+uuid(id)+'/decision','PUT',{status:decision,reason}))}</div>{error&&<p role="alert">{error}</p>}{busy&&<p role="status">Working…</p>}{result!==null&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(result,null,2)}</pre>}</div>
+}
