@@ -1,0 +1,34 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {request,tenantPath,type Row} from '../../../packages/shared/api';
+type Props={base:string;token:string;tenant:string};
+type Data={schools:Row[];visits:Row[];inquiries:Row[]};
+const v=(r:Row,k:string)=>String(r[k]??'');
+const time=(r:Row,k:string)=>r[k]?new Date(String(r[k])).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}):'—';
+export function FrontOfficePage({base,token,tenant}:Props){
+ const [data,setData]=useState<Data|null>(null),[tab,setTab]=useState('visits'),[form,setForm]=useState<Record<string,string>>({}),[selected,setSelected]=useState(''),[history,setHistory]=useState<Row[]|null>(null),[rev,setRev]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const active=useRef<AbortController|null>(null);useEffect(()=>()=>active.current?.abort(),[]);
+ const p=(s='')=>tenantPath(tenant,'front-office'+s);
+ useEffect(()=>{const c=new AbortController();setData(null);request<Data>(base,token,p(),'GET',undefined,c.signal).then(x=>{if(!c.signal.aborted)setData(x)}).catch(e=>{if(!c.signal.aborted)setError(String(e))});return()=>c.abort()},[base,token,tenant,rev]);
+ const change=(k:string,value:string)=>setForm(old=>({...old,[k]:value}));
+ const field=(k:string,label:string,max=150,type='text',required=true)=><label>{label}<input type={type} required={required} maxLength={max} disabled={busy} value={form[k]||''} onChange={e=>change(k,e.target.value)}/></label>;
+ async function run(s:string,body?:Row,read=false){if(active.current)return;const c=new AbortController();active.current=c;setBusy(true);setError('');setMessage('');try{
+ const result=await request<Row|Row[]>(base,token,p(s),read?'GET':'POST',body,c.signal);
+ if(!c.signal.aborted){if(read)setHistory(result as Row[]);else{setMessage('Saved successfully.');setForm({});setHistory(null);setSelected('');setRev(n=>n+1)}}
+ }catch(e){if(!c.signal.aborted)setError(String(e))}finally{if(active.current===c)active.current=null;if(!c.signal.aborted)setBusy(false)}}
+ const school=<label>School<select required disabled={busy||!data} value={form.schoolId||''} onChange={e=>change('schoolId',e.target.value)}><option value="">Choose school</option>{data?.schools.map(s=><option key={v(s,'id')} value={v(s,'id')}>{v(s,'name')}</option>)}</select></label>;
+ const chosen=data?.inquiries.find(r=>r.id===selected);
+ return <section><div className="section-head"><div><p className="eyebrow">School reception</p><h2>Front office and admissions CRM</h2><p className="muted">Manage visitor records and admission inquiries. Access is restricted to authorized administrators.</p></div><button className="secondary" disabled={busy} onClick={()=>{setHistory(null);setRev(n=>n+1)}}>Refresh front office</button></div>
+ <div className="engagement-tabs">{[['visits','Visitor register'],['inquiries','Admission inquiries']].map(([id,title])=><button key={id} className="secondary" disabled={busy} aria-pressed={id===tab} onClick={()=>{setTab(id);setForm({});setSelected('');setHistory(null);setMessage('');setError('')}}>{title}</button>)}</div>
+ {error&&<p role="alert" className="error">{error}</p>}{message&&<p role="status" className="success">{message}</p>}
+ {!data?<p role="status">Front office unavailable or loading.</p>:tab==='visits'?<>
+ <form className="engagement-form" onSubmit={e=>{e.preventDefault();void run('/visits',{schoolId:form.schoolId,visitorName:form.visitorName,purpose:form.purpose,hostName:form.hostName})}}><h3>Check in a visitor</h3><div className="form-grid">{school}{field('visitorName','Visitor name')}{field('purpose','Purpose of visit',200)}{field('hostName','Host / department')}</div><p className="muted">Do not enter government ID numbers or unnecessary personal information.</p><button disabled={busy}>Check in</button></form>
+ <div className="engagement-list">{data.visits.map(r=><article key={v(r,'id')} className="engagement-record"><div><h3>{v(r,'visitor_name')}</h3><p>{v(r,'school_name')} · {v(r,'purpose')} · {v(r,'host_name')}</p><p>In: {time(r,'checked_in_at')} · Out: {time(r,'checked_out_at')}</p></div>{!r.checked_out_at?<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm('Check this visitor out?'))void run('/visits/'+v(r,'id')+'/checkout',{})}}>Check out</button>:<span className="pill">Checked out</span>}</article>)}{!data.visits.length&&<p className="empty">No visitor records.</p>}</div>
+ </>:<>
+ <form className="engagement-form" onSubmit={e=>{e.preventDefault();void run('/inquiries',{schoolId:form.schoolId,applicantName:form.applicantName,contact:form.contact,requestedGrade:form.requestedGrade})}}><h3>Record an admission inquiry</h3><div className="form-grid">{school}{field('applicantName','Applicant name')}{field('contact','Guardian contact (phone or email)')}{field('requestedGrade','Requested grade',60)}</div><button disabled={busy}>Record inquiry</button></form>
+ <div className="engagement-list">{data.inquiries.map(r=><article key={v(r,'id')} className="engagement-record"><div><h3>{v(r,'applicant_name')}</h3><p>{v(r,'school_name')} · {v(r,'requested_grade')} · {v(r,'contact')}</p><p>Status: {v(r,'status')}{r.next_contact_on?' · Follow up: '+v(r,'next_contact_on'):''}</p>{r.application_id?<p>Application ID: {v(r,'application_id')}</p>:null}</div><button className="secondary" disabled={busy} onClick={()=>{setSelected(v(r,'id'));setHistory(null);void run('/inquiries/'+v(r,'id')+'/followups',undefined,true)}}>View follow-ups</button></article>)}{!data.inquiries.length&&<p className="empty">No admission inquiries.</p>}</div>
+ {chosen&&<div className="engagement-form"><h3>Inquiry: {v(chosen,'applicant_name')}</h3>{history?.map(r=><p key={v(r,'id')}>{time(r,'created_at')} · {v(r,'note')}{r.next_contact_on?' · Next: '+v(r,'next_contact_on'):''}</p>)}{history?.length===0&&<p>No follow-ups recorded.</p>}
+ {['NEW','CONTACTED'].includes(v(chosen,'status'))&&<><form onSubmit={e=>{e.preventDefault();void run('/inquiries/'+selected+'/followups',{note:form.note,nextContactOn:form.nextContactOn||''})}}><div className="form-grid">{field('note','Follow-up note',500)}{field('nextContactOn','Next contact date',10,'date',false)}</div><button disabled={busy}>Save follow-up</button></form><form onSubmit={e=>{e.preventDefault();if(window.confirm('Create a pending admission application? This does not enroll the student.'))void run('/inquiries/'+selected+'/convert',{reference:form.reference})}}><div className="form-grid">{field('reference','Application reference',60)}</div><button disabled={busy}>Convert to application</button></form><button className="secondary" disabled={busy} onClick={()=>{const reason=window.prompt('Reason for closing inquiry');if(reason?.trim())void run('/inquiries/'+selected+'/close',{reason:reason.trim()})}}>Close inquiry</button></>}
+ </div>}
+ </>}
+ </section>
+}
