@@ -481,4 +481,31 @@ http(access+'/roles/'+roleid+'/disable',a,'POST',{})
 http(path(tc,'directory/staff'),t,expected=403)
 http(access+'/grants',a,'POST',grant_body,404)
 check(not http(path(tb,'school-access/roles'),b),'Custom role isolation')
+# Billing administration: approval is separate from payment-provider credentials.
+merchant=path(tc,'merchant-onboarding')
+http(merchant,b,expected=403)
+http(merchant,a,'POST',{'accountReference':'acct_demo','evidenceReference':'case-1','secret':'forbidden'},400)
+mid=http(merchant,a,'POST',{'accountReference':'acct_demo','evidenceReference':'case-1'})['id']
+http(merchant,a,'POST',{'accountReference':'acct_second','evidenceReference':'case-2'},409)
+review=root+'/platform/tenants/'+tc+'/merchant-onboarding/'+mid
+http(review,a,'PUT',{'status':'APPROVED','reason':'Unauthorized'},403)
+http(review,op,'PUT',{'status':'APPROVED','reason':'Synthetic reviewed evidence'})
+check(http(merchant,a)[0]['status']=='APPROVED','Merchant approval retained')
+http(review,op,'PUT',{'status':'APPROVED','reason':'Replay'},409)
+http(review,op,'PUT',{'status':'REVOKED','reason':'Synthetic revocation'})
+check(not http(path(tb,'merchant-onboarding'),b),'Merchant records tenant isolated')
+periods=root+'/platform/tenants/'+tc+'/subscription/periods'
+period={'planId':plan2,'startsOn':'2026-01-01','graceDays':'7','reference':'period-1'}
+http(periods,a,'POST',period,403)
+http(periods,op,'POST',{**period,'graceDays':'31'},400)
+pid=http(periods,op,'POST',period)['id']
+check(http(periods,op,'POST',period)['replayed'],'Billing period creation idempotent')
+http(periods,op,'POST',{**period,'startsOn':'2026-01-02'},409)
+http(periods,op,'POST',{**period,'startsOn':'2026-01-15','reference':'overlap'},409)
+http(periods,op,'POST',{**period,'startsOn':'2026-02-01','reference':'period-2'})
+check(len(http(path(tc,'subscription/periods'),a))==2,'Non-overlapping monthly periods retained')
+check(all(r['status']=='EXPIRED' and r['receipt_id'] is None for r in http(path(tc,'subscription/periods'),a)),'Unpaid historical periods expire without inventing receipts')
+http(periods+'/'+pid+'/allocate',op,'POST',{'receiptId':str(uuid.uuid4())},404)
+http(path(tc,'subscription/periods'),b,expected=403)
+check(not http(path(tb,'subscription/periods'),b),'Billing periods isolated')
 print(f'Integration suite: {passed} assertions passed')
