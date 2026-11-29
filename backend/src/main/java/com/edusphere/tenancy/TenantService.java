@@ -14,14 +14,20 @@ public class TenantService {
  public TenantService(JdbcTemplate db,TransactionTemplate tx,@Value("${edusphere.platform-subject}") String operator){this.db=db;this.tx=tx;this.operator=operator;}
  public List<Map<String,Object>> memberships(String subject){return db.queryForList("select t.id,t.name,t.status,m.role from tenants t join memberships m on t.id=m.tenant_id where m.subject=? and m.active order by t.name",subject);}
  public <T> T inTenant(UUID tenant,String subject,boolean admin,Supplier<T> action){return tx.execute(status->{
-  // Set transaction-local context before querying protected tables; global membership is checked first.
+  // Reject obvious unauthorized requests without taking another tenant's write lock.
+  // The preflight is not authoritative: repeat the check after locking the tenant
+  // and membership, so concurrent revocation, role changes and suspension win.
+  final String membershipSql="select m.role,t.status from memberships m join tenants t on t.id=m.tenant_id where m.tenant_id=? and m.subject=? and m.active";
+  requireMembership(db.queryForList(membershipSql,tenant,subject),admin);
   db.queryForList("select id from tenants where id=? for update",tenant);
-  var rows=db.queryForList("select m.role,t.status from memberships m join tenants t on t.id=m.tenant_id where m.tenant_id=? and m.subject=? and m.active for share of m",tenant,subject);
-  if(rows.isEmpty()||!Rules.active((String)rows.getFirst().get("status")))throw denied();
-  if(admin&&!Rules.canAdmin((String)rows.getFirst().get("role")))throw denied();
+  requireMembership(db.queryForList(membershipSql+" for share of m",tenant,subject),admin);
   db.queryForObject("select set_config('edu.tenant',?,true)",String.class,tenant.toString());
   return action.get();
  });}
+ private static void requireMembership(List<Map<String,Object>> rows,boolean admin){
+  if(rows.size()!=1||!Rules.active((String)rows.getFirst().get("status")))throw denied();
+  if(admin&&!Rules.canAdmin((String)rows.getFirst().get("role")))throw denied();
+ }
  public String role(UUID tenant,String subject){return db.queryForObject("select role from memberships where tenant_id=? and subject=? and active",String.class,tenant,subject);}
  public void audit(UUID tenant,String subject,String action,UUID target){db.update("insert into audit_events(tenant_id,actor,action,target_id) values(?,?,?,?)",tenant,subject,action,target);}
  public boolean isOperator(String subject){return !"disabled".equals(operator)&&operator.equals(subject);}

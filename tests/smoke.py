@@ -45,6 +45,7 @@ ca2=add(ta,a,'classes',{'schoolId':sa,'name':'Grade 6','academicYear':'2026-27'}
 student=lambda s,c,n:{'schoolId':s,'classId':c,'admissionNo':n,'name':'Synthetic '+n}
 x=add(ta,a,'students',student(sa,ca,'A01'));y=add(ta,a,'students',student(sa,ca2,'A02'));z=add(tb,b,'students',student(sb,cb,'B01'))
 http(path(ta,'students'),b,expected=403);http(path(tb,'students'),a,expected=403)
+http(path(str(uuid.uuid4()),'students'),a,expected=403)
 http(path(ta,'students'),a,'POST',student(sa,cb,'bad'),409)
 http(path(ta,'students'),a,'POST',student(sa,ca,'A01'),409)
 check({r['id'] for r in http(path(ta,'students'),a)}=={x,y},'Tenant A only sees its own students')
@@ -200,6 +201,9 @@ add(ta,a,'extended/transport-stops',{'routeId':route,'name':'Synthetic stop','se
 http(path(ta,'extended/transport-stops'),a,'POST',{'routeId':route,'name':'Duplicate stop','sequenceNo':'1'},409)
 imp={'kind':'STAFF','schoolId':sa,'reference':'import-1','rows':'I01\tSynthetic Staff 1\nI02\tSynthetic Staff 2'}
 http(path(ta,'imports/preview'),p,'POST',imp,403)
+for malformed in ['X\tName\t','\tX\tName','X\tName\n\n']:
+ http(path(ta,'imports/preview'),a,'POST',{**imp,'rows':malformed},400)
+ http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':malformed},400)
 preview=http(path(ta,'imports/preview'),a,'POST',imp)
 check(preview['valid'] and preview['rows']==2,'Staff import preview')
 http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':'wrong'},409)
