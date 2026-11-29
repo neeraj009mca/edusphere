@@ -1,5 +1,6 @@
 """Live HTTP integration suite. Use only against the disposable Compose stack."""
 import json, urllib.request, urllib.parse, urllib.error, time, uuid, base64, subprocess, os
+from datetime import datetime, timedelta, timezone
 API='http://localhost:8080'; OIDC='http://localhost:8081/realms/edusphere/protocol/openid-connect/token'; passed=0
 def check(ok,desc):
  global passed
@@ -214,7 +215,6 @@ loan={'copyId':copy,'studentId':x,'issuedOn':'2026-11-28','dueOn':'2026-12-05'}
 loan_id=add(ta,a,'library-loans',loan)
 http(path(ta,'library-loans'),a,'POST',loan,409)
 # Reservation and renewal state machine, with tenant and borrower constraints.
-from datetime import datetime, timedelta, timezone
 today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
 reserve=path(ta,'library-reservations')
 reservation_body={'copyId':copy,'studentId':y,'expiresOn':str(today+timedelta(days=7))}
@@ -848,4 +848,5 @@ for resource in datasets:
   follow=http(export+'/'+resource+'?'+urllib.parse.urlencode(query),a)
   check(follow['rows'] and follow['rows'][0]!=page['rows'][0],'Keyset continuation '+resource)
 
+add(tb,b,'fee-structures',{'classId':cb,'name':'Browser monthly tuition','amount':'12500'})
 print(f'Integration suite: {passed} assertions passed')
