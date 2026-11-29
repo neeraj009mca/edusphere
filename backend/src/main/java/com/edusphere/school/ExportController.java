@@ -78,6 +78,12 @@ public class ExportController {
   add(out,new Dataset("subscription_periods","tenant_id,id,plan_id,starts_on,ends_on,grace_until,amount_minor,reference,receipt_id,allocated_by,allocated_at,created_by,created_at","id","tenant_id=?",1));
   add(out,new Dataset("identity_invitations","tenant_id,id,email,role,evidence_ref,state,requested_by,requested_at,reviewed_by,reviewed_at,provider_subject,reconciliation_reference","id","tenant_id=?",1));
   add(out,new Dataset("notification_deliveries","tenant_id,id,notification_id,subject,channel,state,attempts,next_attempt,claimed_at,finished_at,provider_reference,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("driver_assignments","tenant_id,id,school_id,vehicle_id,staff_id,assigned_by,assigned_at,released_at,released_by,release_reason","id","tenant_id=?",1));
+  add(out,new Dataset("transport_stop_assignments","tenant_id,id,allocation_id,pickup_stop_id,dropoff_stop_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("hostel_reservations","tenant_id,id,school_id,room_id,student_id,starts_on,ends_on,state,actor,created_at,changed_at,changed_by,change_reason","id","tenant_id=?",1));
+  add(out,new Dataset("library_fines","tenant_id,id,loan_id,overdue_days,daily_minor,amount_minor,status,reason,actor,created_at,resolution_reference,resolved_by,resolved_at","id","tenant_id=?",1));
+  add(out,new Dataset("suppliers","tenant_id,id,school_id,name,code,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("purchase_orders","tenant_id,id,school_id,supplier_id,item_id,reference,quantity,unit_minor,total_minor,status,actor,created_at,changed_by,changed_at,change_reason,movement_id","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
