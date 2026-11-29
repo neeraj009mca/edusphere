@@ -453,4 +453,32 @@ check(not http(path(tb,'admissions'),b),'Other tenant cannot see admission appli
 if os.environ.get('EDU_SKIP_RLS')!='1':
  sql="SELECT count(*) FROM admission_applications;"
  check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Admissions fail closed without tenant context')
+# School-scoped delegated directory permissions do not grant admin rights.
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'true'})
+# Tenant plan is at capacity; use staff records in both schools to verify school isolation.
+staff_g=add(tc,a,'staff',{'schoolId':sc,'name':'Synthetic Gamma Staff','employeeNo':'G-STAFF'})
+staff_o=add(tc,a,'staff',{'schoolId':other,'name':'Synthetic Other Staff','employeeNo':'O-STAFF'})
+access=path(tc,'school-access')
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/roles',t,'POST',{'name':'Forbidden','permission':'STAFF_DIRECTORY_READ'},403)
+http(access+'/roles',a,'POST',{'name':'Escalation','permission':'ADMIN'},400)
+roleid=http(access+'/roles',a,'POST',{'name':'School staff viewer','permission':'STAFF_DIRECTORY_READ'})['id']
+grant_body={'roleId':roleid,'schoolId':sc,'subject':subject(t)}
+http(access+'/grants',a,'POST',{**grant_body,'schoolId':sb},404)
+http(access+'/grants',t,'POST',grant_body,403)
+grantid=http(access+'/grants',a,'POST',grant_body)['id']
+http(access+'/grants',a,'POST',grant_body,409)
+check([r['id'] for r in http(path(tc,'directory/staff'),t)['rows']]==[staff_g],'Delegation limited to granted school')
+check(not http(path(tc,'directory/staff?q=O-STAFF'),t)['rows'],'Other school staff excluded from search')
+http(path(tc,'directory/students'),t,expected=403)
+http(path(tc,'staff'),t,expected=403)
+http(path(tc,'staff'),t,'POST',{'schoolId':sc,'name':'Forbidden','employeeNo':'NO'},403)
+http(access+'/grants/'+grantid+'/revoke',a,'POST',{})
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/grants/'+grantid+'/revoke',a,'POST',{},409)
+grantid=http(access+'/grants',a,'POST',grant_body)['id']
+http(access+'/roles/'+roleid+'/disable',a,'POST',{})
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/grants',a,'POST',grant_body,404)
+check(not http(path(tb,'school-access/roles'),b),'Custom role isolation')
 print(f'Integration suite: {passed} assertions passed')
