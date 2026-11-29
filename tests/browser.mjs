@@ -73,6 +73,19 @@ try{
  await page.getByRole('button',{name:'Retry appearance'}).click();
  await page.getByLabel('Theme palette',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('Theme palette',{exact:true}).inputValue(),'#0b766e');
+ // Explicitly missing endpoint: admin can still save an accent using the old API.
+ await page.route('**/api/v1/t/*/appearance',route=>route.fulfill({status:404,contentType:'application/json',body:'{"error":"Not found"}'}));
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByText(/Compatibility mode: school name and colors/).waitFor();
+ await page.getByLabel('Theme palette',{exact:true}).selectOption('#6d439c');
+ assert.equal(await page.getByLabel('Brand initials',{exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'Save appearance'}).click();
+ await page.waitForFunction(()=>document.querySelector('.shell')?.getAttribute('data-palette')==='Royal Purple');
+ await page.unroute('**/api/v1/t/*/appearance');
+ await page.getByRole('button',{name:'Retry full appearance'}).click();
+ await page.getByLabel('Brand initials',{exact:true}).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('input[pattern="[A-Z0-9]{1,4}"]')?.disabled);
+ assert.equal(await page.getByLabel('Brand initials',{exact:true}).inputValue(),'BA');
  await page.getByLabel('Find a module').fill('students');
  await page.getByRole('button',{name:'Students',exact:true}).click();
  await page.getByRole('searchbox').waitFor();
