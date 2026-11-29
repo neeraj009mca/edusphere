@@ -40,3 +40,14 @@ export async function publishTeacherHomework(base:string,token:string,tenant:str
 export async function recordTeacherFeedback(base:string,token:string,tenant:string,submissionId:string,feedback:string,signal?:AbortSignal):Promise<Row>{
  return request<Row>(base,token,tenantPath(tenant,`extended/homework-submissions/${homeworkId(submissionId)}/feedback`),'PUT',{feedback:homeworkText(feedback,4000)},signal);
 }
+
+// Validate the path before appending encoded query parameters; do not relax tenantPath.
+export function tenantQueryPath(tenant:string,resource:string,query:Record<string,string>):string{
+ const path=tenantPath(tenant,resource),params=new URLSearchParams(query).toString();
+ return params?path+'?'+params:path;
+}
+export type AccessibleReport={title:string;lines:string[]};
+export function studentReportPath(tenant:string,student:string,academicYear:string,format:'pdf'|'json'|'text'='pdf'):string{
+ const year=academicYear.trim();if(!year||year.length>30)throw new Error('Enter an academic year label');
+ return tenantQueryPath(tenant,'reports/students/'+homeworkId(student)+'/report-card',{academicYear:year,format});
+}

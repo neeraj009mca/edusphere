@@ -114,13 +114,35 @@ check({row['id'] for row in out[8][1]}=={x,y} and {row['id'] for row in out[9][1
 http(path(ta,'payments'),a,'POST',{**payment,'reference':'receipt-2','amount':'6001'},400)
 check(http(path(ta,'invoices'),a)[0]['paid']==4000,'Rejected overpayment leaves ledger unchanged')
 e=add(ta,a,'exams',{'classId':ca,'name':'Mathematics','maxMarks':'100'})
+grading=path(ta,'grading')
+grade_body={'schoolId':sa,'code':'STANDARD','version':'1','bands':'0:F,50:C,75:B,90:A'}
+http(grading+'/schemes',p,'POST',grade_body,403)
+http(grading+'/schemes',a,'POST',{**grade_body,'bands':'50:C'},400)
+grade_id=http(grading+'/schemes',a,'POST',grade_body)['id']
+check(http(grading+'/schemes',a,'POST',grade_body)['id']==grade_id,'Grading version replay stable')
+http(grading+'/schemes',a,'POST',{**grade_body,'bands':'0:F,80:A'},409)
+assign_body={'examId':e,'schemeId':grade_id}
+assignment=http(grading+'/assignments',a,'POST',assign_body)['id']
+check(http(grading+'/assignments',a,'POST',assign_body)['id']==assignment,'Exam grading assignment replay stable')
+http(grading+'/assignments',t,'POST',assign_body,403)
+http(grading+'/schemes',b,expected=403)
+check(not http(path(tb,'grading/schemes'),b),'Other tenant grading versions hidden')
 mark={'examId':e,'studentId':x,'earned':'91'}
 http(path(ta,'marks'),a,'PUT',{**mark,'earned':'101'},400);http(path(ta,'marks'),a,'PUT',mark)
 check(not http(path(ta,'portal'),p)['results'],'Unpublished marks are hidden')
 report=path(ta,'reports/students/'+x+'/report-card?academicYear=2026-27')
 http(report,p,expected=404)
+http(report+'&format=json',p,expected=404)
 http(path(ta,'exams/'+e+'/publish'),a,'POST')
 pdf(report,a);pdf(report,p);pdf(report,st)
+accessible=http(report+'&format=json',p)
+check(any('Grade: A (STANDARD v1)' in line for line in accessible['lines']),'Published accessible report uses immutable assigned grade')
+check(http(report+'&format=json',st)==accessible,'Student and linked guardian see same report')
+http(report+'&format=json',t,expected=403);http(report+'&format=json',b,expected=403)
+http(report+'&format=invalid',p,expected=400)
+new_grade=http(grading+'/schemes',a,'POST',{**grade_body,'version':'2','bands':'0:F,95:A'})['id']
+http(grading+'/assignments',a,'POST',{**assign_body,'schemeId':new_grade},409)
+check(http(report+'&format=json',p)==accessible,'New grading version does not change prior report')
 http(report,b,expected=403);http(report,t,expected=403)
 http(path(ta,'reports/students/'+y+'/report-card?academicYear=2026-27'),p,expected=403)
 
@@ -259,6 +281,8 @@ payslip=path(ta,'reports/payroll/'+record+'/payslip')
 http(payslip,a,expected=404)
 http(path(ta,'operations/payroll-records/'+record+'/status'),a,'PUT',{'status':'PAID','paymentReference':'P1'})
 pdf(payslip,a);http(payslip,p,expected=403);http(payslip,b,expected=403)
+check(any('Net: INR 80.00' in line for line in http(payslip+'?format=json',a)['lines']),'Accessible paid payslip retains net amount')
+http(payslip+'?format=json',p,expected=403);http(payslip+'?format=json',b,expected=403)
 
 check(http(path(ta,'operations/payroll-records'),a)[0]['net_minor']==8000,'Payroll net and payment history')
 correction={**att,'status':'ABSENT','reason':'Synthetic correction'}
@@ -615,6 +639,14 @@ http(path(td,'operations/hostel-allocations'),a,'POST',{'roomId':droom,'studentI
 resident_id=add(td,a,'operations/hostel-allocations',{'roomId':droom,'studentId':d1,'startedOn':str(today)})
 check(http(advanced+'/hostel-reservations',a)[0]['state']=='FULFILLED','Reservation consumed by matching allocation')
 http(advanced+'/hostel-reservations/'+hold_id+'/cancel',a,'POST',{'reason':'Replay'},409)
+fee_body={'allocationId':resident_id,'periodStart':str(today.replace(day=1)),'reference':'D-HOSTEL-MONTH','amountMinor':'12000','dueDate':str(today+timedelta(days=7)),'reason':'Approved synthetic monthly charge'}
+http(advanced+'/hostel-fee-charges',b,'POST',fee_body,403)
+http(advanced+'/hostel-fee-charges',a,'POST',{**fee_body,'allocationId':resident},404)
+http(advanced+'/hostel-fee-charges',a,'POST',{**fee_body,'periodStart':str(today.replace(day=1)-timedelta(days=1))},400)
+fee=http(advanced+'/hostel-fee-charges',a,'POST',fee_body)
+check(http(advanced+'/hostel-fee-charges',a,'POST',fee_body)['invoiceId']==fee['invoiceId'],'Hostel fee exact replay links same invoice')
+http(advanced+'/hostel-fee-charges',a,'POST',{**fee_body,'amountMinor':'13000'},409)
+check(any(row['id']==fee['invoiceId'] and row['amount']==12000 and row['student_id']==d1 for row in http(path(td,'invoices'),a)),'Hostel invoice uses existing student ledger')
 http(path(td,'operations/hostel-allocations/'+resident_id+'/close'),a,'PUT',{'endedOn':str(today)})
 next_hold=http(advanced+'/hostel-reservations',a,'POST',{**hold_body,'studentId':d2,'startsOn':str(today+timedelta(days=1))})['id']
 http(advanced+'/hostel-reservations/'+next_hold+'/cancel',a,'POST',{'reason':'No longer required'})
@@ -640,13 +672,13 @@ http(decision,a,'PUT',{'status':'RECEIVED','reason':'Synthetic goods receipt'})
 http(decision,a,'PUT',{'status':'RECEIVED','reason':'Replay'},409)
 check(http(path(td,'inventory'),a)[0]['quantity']==12,'Purchase receiving updates inventory exactly once')
 check(http(advanced+'/purchase-orders',a)[0]['total_minor']==3000 and http(advanced+'/purchase-orders',a)[0]['movement_id'],'Purchase receipt links immutable stock movement')
-for resource in ['driver-assignments','transport-stop-assignments','hostel-reservations','library-fines','suppliers','purchase-orders']:
+for resource in ['driver-assignments','transport-stop-assignments','hostel-reservations','hostel-fee-charges','library-fines','suppliers','purchase-orders']:
  check(not http(path(tb,'advanced-operations/'+resource),b),'Advanced operation tenant isolated '+resource)
 # All logical tables are explicitly catalogued and tenant-filtered.
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==67,'Complete logical export dataset catalog')
+check(len(datasets)==70,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')

@@ -31,6 +31,7 @@ public class AdvancedOperationsController {
    case "driver-assignments" -> "select id,school_id,vehicle_id,staff_id,assigned_by,assigned_at,released_at,released_by,release_reason from driver_assignments order by id limit ? offset ?";
    case "transport-stop-assignments" -> "select id,allocation_id,pickup_stop_id,dropoff_stop_id,actor,updated_at from transport_stop_assignments order by id limit ? offset ?";
    case "hostel-reservations" -> "select id,school_id,room_id,student_id,starts_on,ends_on,state,actor,created_at,changed_at,changed_by,change_reason from hostel_reservations order by id limit ? offset ?";
+   case "hostel-fee-charges" -> "select h.id,h.allocation_id,h.student_id,h.invoice_id,h.period_start,h.reason,h.created_at,i.reference,i.amount,i.paid,i.due_date from hostel_fee_charges h join invoices i on i.tenant_id=h.tenant_id and i.id=h.invoice_id order by h.id limit ? offset ?";
    case "library-fines" -> "select id,loan_id,overdue_days,daily_minor,amount_minor,status,reason,actor,created_at,resolution_reference,resolved_by,resolved_at from library_fines order by id limit ? offset ?";
    case "suppliers" -> "select id,school_id,name,code,actor,created_at from suppliers order by id limit ? offset ?";
    case "purchase-orders" -> "select id,school_id,supplier_id,item_id,reference,quantity,unit_minor,total_minor,status,actor,created_at,changed_by,changed_at,change_reason,movement_id from purchase_orders order by id limit ? offset ?";
@@ -83,6 +84,20 @@ public class AdvancedOperationsController {
    exact(b,"reason");one("select id from hostel_reservations where id=?",id);
    if(db.update("update hostel_reservations set state='CANCELLED',changed_at=now(),changed_by=?,change_reason=? where id=? and state='HELD' and ends_on>=?",j.getSubject(),Rules.text(b.get("reason"),500),id,today())!=1)throw conflict("Reservation unavailable");
    return done(tenant,j.getSubject(),"HOSTEL_RESERVATION_CANCELLED",id);
+  });
+ }
+ @PostMapping("/hostel-fee-charges") public Object hostelFee(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@RequestBody Map<String,String>b){
+  return scope.inTenant(tenant,j.getSubject(),true,()->{
+   exact(b,"allocationId","periodStart","reference","amountMinor","dueDate","reason");UUID allocation=id(b,"allocationId");
+   LocalDate period=Rules.date(b.get("periodStart")),due=Rules.date(b.get("dueDate"));if(period.getDayOfMonth()!=1||due.isBefore(period))throw new IllegalArgumentException("Invalid billing period or due date");
+   long amount=Rules.amount(Long.parseLong(Rules.text(b.get("amountMinor"),15)));String reference=Rules.text(b.get("reference"),80),reason=Rules.text(b.get("reason"),500);
+   var resident=one("select student_id,started_on,ended_on from hostel_allocations where id=?",allocation);UUID student=(UUID)resident.get("student_id");
+   var prior=db.queryForList("select h.id,h.allocation_id,h.invoice_id,h.reason,i.reference,i.amount,i.due_date from hostel_fee_charges h join invoices i on i.tenant_id=h.tenant_id and i.id=h.invoice_id where h.student_id=? and h.period_start=?",student,period);
+   if(!prior.isEmpty()){var p=prior.getFirst();if(allocation.equals(p.get("allocation_id"))&&reference.equals(p.get("reference"))&&amount==((Number)p.get("amount")).longValue()&&due.equals(date(p.get("due_date")))&&reason.equals(p.get("reason")))return Map.of("id",p.get("id"),"invoiceId",p.get("invoice_id"),"replayed",true);throw conflict("Hostel month already invoiced");}
+   if(date(resident.get("started_on")).isAfter(period.plusMonths(1).minusDays(1))||resident.get("ended_on")!=null&&date(resident.get("ended_on")).isBefore(period))throw conflict("Allocation does not overlap billing month");
+   UUID key=UUID.randomUUID(),invoice=UUID.randomUUID();db.update("insert into invoices(tenant_id,id,student_id,reference,amount,due_date) values(?,?,?,?,?,?)",tenant,invoice,student,reference,amount,due);
+   db.update("insert into hostel_fee_charges(tenant_id,id,allocation_id,student_id,invoice_id,period_start,reason,created_by) values(?,?,?,?,?,?,?,?)",tenant,key,allocation,student,invoice,period,reason,j.getSubject());
+   scope.audit(tenant,j.getSubject(),"HOSTEL_FEE_INVOICED",key);scope.audit(tenant,j.getSubject(),"INVOICES_CREATE",invoice);return Map.of("id",key,"invoiceId",invoice);
   });
  }
  @PostMapping("/library-fines") public Object fine(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@RequestBody Map<String,String>b){
