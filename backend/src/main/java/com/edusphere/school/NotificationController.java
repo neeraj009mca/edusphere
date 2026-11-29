@@ -23,11 +23,15 @@ public class NotificationController {
    return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").body(result);
   });
  }
+ @GetMapping("/deliveries") public Object deliveries(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID tenant){
+  return scope.inTenant(tenant,jwt.getSubject(),false,()->org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").body(db.queryForList("select id,notification_id,channel,state,attempts,created_at,finished_at from notification_deliveries where subject=? order by created_at desc,id limit 200",jwt.getSubject())));
+ }
  @PutMapping("/preferences/{channel}") public Object preference(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID tenant,@PathVariable String channel,@RequestBody Map<String,Object> body){
   String actor=jwt.getSubject();return scope.inTenant(tenant,actor,false,()->{
    if(!Set.of("EMAIL","SMS","PUSH").contains(channel)||body==null||body.size()!=1||!(body.get("enabled") instanceof Boolean enabled))throw new IllegalArgumentException("Expected supported channel and boolean enabled");
    // Store explicit choices, including opt-out; repeated identical requests do not change the timestamp or append another audit event.
    int changed=db.update("insert into notification_preferences(tenant_id,subject,channel,enabled) values(?,?,?,?) on conflict(tenant_id,subject,channel) do update set enabled=excluded.enabled,updated_at=now() where notification_preferences.enabled is distinct from excluded.enabled",tenant,actor,channel,enabled);
+   if(!enabled)db.update("update notification_deliveries set state='CANCELLED',finished_at=now() where subject=? and channel=? and state in ('PENDING','RETRY','SENDING')",actor,channel);
    if(changed==1)scope.audit(tenant,actor,"NOTIFICATION_PREFERENCE_"+channel+(enabled?"_ENABLED":"_DISABLED"),tenant);
    return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of("channel",channel,"enabled",enabled));
   });

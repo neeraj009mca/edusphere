@@ -351,6 +351,20 @@ check(next(r for r in http(path(ta,'notifications'),p) if r['id']==notification)
 absent={**att,'day':'2026-11-30','status':'ABSENT'}
 http(path(ta,'attendance'),t,'PUT',absent);http(path(ta,'attendance'),t,'PUT',absent)
 check(sum(r['kind']=='ABSENCE' for r in http(path(ta,'notifications'),p))==1,'Absence retry does not duplicate notification')
+# New opted-in notifications create an atomic delivery record, but CI never sends external messages.
+delivery=path(ta,'notifications/deliveries')
+check(not http(delivery,p),'No delivery history while opted out')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True})
+http(preferences+'/SMS',p,'PUT',{'enabled':True})
+add(ta,a,'announcements',{'title':'Synthetic queued notice','body':'Generic test'})
+queued=http(delivery,p)
+check(len(queued)==2 and {r['channel'] for r in queued}=={'EMAIL','SMS'} and all(r['state']=='PENDING' for r in queued),'Only opted-in channels queued atomically')
+check(not http(delivery,st),'Recipient delivery metadata isolated')
+http(delivery,b,expected=403)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':False})
+check({r['channel']:r['state'] for r in http(delivery,p)}=={'EMAIL':'CANCELLED','SMS':'PENDING'},'Opt-out cancels queued channel')
+http(preferences+'/SMS',p,'PUT',{'enabled':False})
+check(all(r['state']=='CANCELLED' for r in http(delivery,p)),'All pending deliveries cancelled')
 plan={'code':'DEMO_'+suffix.upper(),'version':'1','name':'Synthetic plan','monthlyMinor':'99900','studentLimit':'10'}
 http(root+'/platform/plan-versions',a,'POST',plan,403)
 plan1=http(root+'/platform/plan-versions',op,'POST',plan)['id']
