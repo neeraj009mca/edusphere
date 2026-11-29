@@ -72,3 +72,14 @@ test('school accents are CSS-safe and readable on white-text controls',()=>{
  assert.equal(readableAccent('#001122'),'#001122');
 });
 test('appearance defaults to sole school; multi-school selection must be explicit',()=>{const a={school_id:'a'},b={school_id:'b'};assert.equal(activeAppearance([a],''),a);assert.equal(activeAppearance([a,b],''),undefined);assert.equal(activeAppearance([a,b],'b'),b);assert.equal(activeAppearance([],'b'),undefined)});
+
+const {SCHOOL_THEMES,workspaceTheme}=require(process.env.EDU_CLIENT_JS);
+test('all twelve school themes have unique keys and safe coordinated colors',()=>{
+ assert.equal(SCHOOL_THEMES.length,12);
+ assert.equal(new Set(SCHOOL_THEMES.map(p=>p.accent)).size,12);
+ const l=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+ for(const p of SCHOOL_THEMES){const t=workspaceTheme(p.accent);assert.equal(t.name,p.name);for(const key of ['accent','sidebar','secondary','canvas','soft','border','darkCanvas','darkPaper'])assert.match(t[key],/^#[0-9a-f]{6}$/);for(const key of ['accent','sidebar','secondary'])assert.ok(1.05/(l(t[key])+.05)>=4.5,p.name+' '+key);}
+});
+test('custom school color produces deterministic safe palette without changing persisted color',()=>{
+ const a=workspaceTheme('#fffFFF');assert.equal(a.name,'Custom palette');assert.deepEqual(a,workspaceTheme('#ffffff'));assert.notEqual(a.accent,'#ffffff');assert.deepEqual(workspaceTheme('url(x)'),workspaceTheme('#3155a6'));assert.equal(workspaceTheme('#0b766e').name,'Emerald Green');
+});

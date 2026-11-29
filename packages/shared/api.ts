@@ -65,3 +65,33 @@ export function readableAccent(input:unknown):string{
 export function activeAppearance(rows:SchoolAppearance[],selected:string):SchoolAppearance|undefined{
  return rows.find(row=>row.school_id===selected)??(rows.length===1?rows[0]:undefined);
 }
+
+/** Full coordinated theme palettes, keyed by the existing persisted school accent.
+ * No schema or API change: existing colors continue to work as custom palettes.
+ */
+export const SCHOOL_THEMES=[
+ {name:'Royal Blue',accent:'#3155a6',sidebar:'#13274a',secondary:'#5340a0',description:'Classic academic'},
+ {name:'Emerald Green',accent:'#0b766e',sidebar:'#103b37',secondary:'#17664c',description:'Fresh and focused'},
+ {name:'Royal Purple',accent:'#6d439c',sidebar:'#32204b',secondary:'#9a366e',description:'Creative and refined'},
+ {name:'Crimson Rose',accent:'#a13d4e',sidebar:'#492333',secondary:'#a04f2e',description:'Warm and distinctive'},
+ {name:'Amber Gold',accent:'#9a5519',sidebar:'#48301a',secondary:'#84551c',description:'Heritage inspired'},
+ {name:'Graphite',accent:'#34465b',sidebar:'#202936',secondary:'#416478',description:'Quiet and modern'},
+ {name:'Ocean Blue',accent:'#146c94',sidebar:'#14354f',secondary:'#155a9c',description:'Clean and confident'},
+ {name:'Forest Green',accent:'#35633e',sidebar:'#1e3c2b',secondary:'#6b6230',description:'Grounded and natural'},
+ {name:'Midnight Indigo',accent:'#4338a8',sidebar:'#25234c',secondary:'#6544a5',description:'Bold and contemporary'},
+ {name:'Ruby Red',accent:'#a3263d',sidebar:'#4c1d2a',secondary:'#8b365f',description:'Strong and elegant'},
+ {name:'Terracotta',accent:'#a14a32',sidebar:'#492c29',secondary:'#9a5524',description:'Earthy and welcoming'},
+ {name:'Deep Plum',accent:'#743b72',sidebar:'#3c263e',secondary:'#4c4d91',description:'Sophisticated and calm'}
+] as const;
+function mixHex(a:string,b:string,t:number):string{
+ return '#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,'0')).join('');
+}
+export function workspaceTheme(input:unknown){
+ const raw=typeof input==='string'&&/^#[0-9a-f]{6}$/i.test(input)?input.toLowerCase():DEFAULT_ACCENT;
+ const preset=SCHOOL_THEMES.find(p=>p.accent===raw);
+ const accent=readableAccent(raw);
+ // Sidebar is deliberately very dark; all hero endpoints are safe with white text.
+ const sidebar=preset?.sidebar??mixHex(accent,'#101827',.72);
+ const secondary=readableAccent(preset?.secondary??mixHex(accent,'#56419b',.42));
+ return {name:preset?.name??'Custom palette',accent,sidebar,secondary,canvas:mixHex(accent,'#f9fafc',.95),soft:mixHex(accent,'#ffffff',.90),border:mixHex(accent,'#e5eaf0',.94),darkCanvas:mixHex(sidebar,'#101827',.75),darkPaper:mixHex(sidebar,'#192538',.62)};
+}
