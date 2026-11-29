@@ -214,6 +214,21 @@ http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':'I03\tChanged','digest':pr
 check(not http(path(ta,'imports/preview'),a,'POST',{**imp,'reference':'import-2'})['valid'],'Existing employee code detected')
 check(not http(path(tb,'extended/school-branding'),b),'Tenant B branding isolated')
 # In-app notifications and immutable plan history.
+# External delivery preferences are scoped to the authenticated recipient and default off.
+preferences=path(ta,'notifications/preferences')
+check(http(preferences,p)=={'EMAIL':False,'SMS':False,'PUSH':False},'All external channels default off')
+http(preferences,b,expected=403);http(path(tb,'notifications/preferences'),p,expected=403)
+http(preferences+'/FAX',p,'PUT',{'enabled':True},400)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':'true'},400)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True,'subject':subject(st)},400)
+http(preferences+'/EMAIL',p,'PUT',{},400)
+check(http(preferences+'/EMAIL',p,'PUT',{'enabled':True})=={'channel':'EMAIL','enabled':True},'Recipient opts in to own email preference')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True})
+check(http(preferences,p)=={'EMAIL':True,'SMS':False,'PUSH':False},'Only selected channel changes')
+check(http(preferences,st)=={'EMAIL':False,'SMS':False,'PUSH':False},'Other recipient preferences remain private and disabled')
+check(http(path(tb,'notifications/preferences'),b)=={'EMAIL':False,'SMS':False,'PUSH':False},'Other tenant preferences remain isolated')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':False})
+check(not http(preferences,p)['EMAIL'],'Recipient can opt out immediately')
 notice=add(ta,a,'announcements',{'title':'Synthetic announcement','body':'School update'})
 notices=http(path(ta,'notifications'),p)
 check({'HOMEWORK_FEEDBACK','ANNOUNCEMENT'}.issubset({r['kind'] for r in notices}),'Guardian sees own generic notifications')
@@ -284,4 +299,7 @@ if os.environ.get('EDU_SKIP_RLS')!='1':
  lines=subprocess.check_output(cmd,text=True).splitlines();counts=[int(v) for v in lines if v.isdigit()];check(counts==[0,2,0,1,0],f'RLS fail closed and pooled context reset: {counts}')
  sql=f"BEGIN; SELECT set_config('edu.tenant','{ta}',true); INSERT INTO schools(tenant_id,id,name,code) VALUES('{tb}','{uuid.uuid4()}','forbidden','FORBIDDEN'); COMMIT;"
  r=subprocess.run(cmd[:-1]+[sql],text=True,capture_output=True);check(r.returncode!=0 and 'row-level security' in r.stderr,'RLS blocks cross-tenant direct inserts')
+ sql="SELECT count(*) FROM notification_preferences;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Preference table fails closed without tenant context')
+
 print(f'Integration suite: {passed} assertions passed')
