@@ -918,4 +918,21 @@ check(len(http(path(life_t,'extended/student-transitions'),a))==1,'Promotion pre
 http(life+'/documents/'+str(uuid.uuid4())+'/reviews',a,expected=404)
 http(life+'/documents/'+str(uuid.uuid4())+'/reviews',b,expected=403)
 check(not http(path(tb,'student-lifecycle'),b)['runs'],'Promotion runs tenant isolated')
+# Insert synthetic metadata via the disposable DB only; this tests review, not scanner authenticity.
+import hashlib
+fixture_doc=str(uuid.uuid4())
+fixture_bytes=b'%PDF-1.4\n%%EOF\n'
+fixture_sql=f"BEGIN; SELECT set_config('edu.tenant','{life_t}',true); INSERT INTO student_documents(tenant_id,id,student_id,filename,content,digest,uploaded_by) VALUES('{life_t}','{fixture_doc}','{life_student}','fixture.pdf',decode('{fixture_bytes.hex()}','hex'),'{hashlib.sha256(fixture_bytes).hexdigest()}','synthetic-fixture'); COMMIT;"
+subprocess.check_output(['docker','compose','exec','-T','-e','PGPASSWORD=dev-app-only','db','psql','-h','127.0.0.1','-U','edu_app','-d','edusphere','-Atq','-v','ON_ERROR_STOP=1','-c',fixture_sql],text=True)
+review_url=life+'/documents/'+fixture_doc+'/reviews'
+review={'requestId':str(uuid.uuid4()),'decision':'VERIFIED','evidenceReference':'FIXTURE-1','reason':'Synthetic evidence reviewed'}
+http(review_url,b,'POST',review,403)
+http(review_url,a,'POST',{**review,'decision':'UNKNOWN'},400)
+check(not http(review_url,a,'POST',review)['replayed'],'Document review recorded')
+check(http(review_url,a,'POST',review)['replayed'],'Document review exact replay')
+http(review_url,a,'POST',{**review,'reason':'Changed reason'},409)
+check(len(http(review_url,a))==1,'Document review history is append-only and replay safe')
+http(review_url,a,'POST',{**review,'requestId':str(uuid.uuid4()),'decision':'REJECTED','reason':'Superseding synthetic review'})
+check(len(http(review_url,a))==2,'Superseding review preserves previous evidence')
+check(http(life,a)['documents'][0]['decision']=='REJECTED','Latest document decision shown')
 print(f'Integration suite including student lifecycle: {passed} assertions passed')
