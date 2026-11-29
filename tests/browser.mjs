@@ -20,6 +20,17 @@ try{
  await page.getByRole('button',{name:'Dark mode'}).click();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await page.getByRole('button',{name:'Light mode'}).click();
+ await page.getByRole('button',{name:'Notifications',exact:true}).click();
+ await page.getByRole('heading',{name:'Notification preferences'}).waitFor();
+ const email=page.getByRole('checkbox',{name:'EMAIL',exact:true});
+ await email.waitFor();
+ assert.equal(await email.isChecked(),false);
+ await email.click();
+ await page.getByRole('checkbox',{name:'EMAIL',checked:true}).waitFor();
+ await page.getByRole('button',{name:'Refresh preferences'}).click();
+ await page.getByRole('checkbox',{name:'EMAIL',checked:true}).waitFor();
+ await email.click();
+ await page.getByRole('checkbox',{name:'EMAIL',checked:false}).waitFor();
  await page.getByRole('button',{name:'Students',exact:true}).click();
  await page.getByRole('searchbox').waitFor();
  await page.getByRole('searchbox').fill('B01');

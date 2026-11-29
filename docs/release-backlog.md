@@ -1,6 +1,6 @@
 # Outstanding commercial release backlog
 
-Status: OPEN unless otherwise stated. Source code is an engineering baseline. No GitHub issues have been created remotely. The entries below are intended for individual PRs and traceable acceptance evidence.
+Status: OPEN unless otherwise stated. Source code is an engineering baseline. GitHub issues ES-001 through ES-014 are tracked in the repository. Review and CI evidence are recorded on their pull requests. The entries below are intended for individual PRs and traceable acceptance evidence.
 
 | ID | Scope | Acceptance gate |
 |---|---|---|

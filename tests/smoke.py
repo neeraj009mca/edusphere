@@ -63,6 +63,21 @@ http(path(ta,'students'),a,'POST',student(sa,cb,'bad'),409)
 http(path(ta,'students'),a,'POST',student(sa,ca,'A01'),409)
 check({r['id'] for r in http(path(ta,'students'),a)}=={x,y},'Tenant A only sees its own students')
 http(path(ta,'students/'+z),a,'PUT',{'name':'forbidden'},404)
+# Bounded server-side directory search; no foreign tenant rows or wildcard expansion.
+directory=path(ta,'directory/students')
+page1=http(directory+'?limit=1',a)
+check(len(page1['rows'])==1 and page1['nextOffset']==1,'Server-side first page')
+page2=http(directory+'?limit=1&offset=1',a)
+check(len(page2['rows'])==1 and page2['nextOffset'] is None and page1['rows'][0]['id']!=page2['rows'][0]['id'],'Stable non-overlapping directory pages')
+check({r['id'] for r in page1['rows']+page2['rows']}=={x,y},'Directory returns all and only tenant students')
+check([r['id'] for r in http(directory+'?q=a01',a)['rows']]==[x],'Case-insensitive admission number search')
+check(not http(directory+'?q=%25',a)['rows'],'Search treats percent literally')
+check(not http(directory+'?q=B01',a)['rows'],'Foreign student is not searchable')
+http(directory,b,expected=403)
+http(directory+'?limit=101',a,expected=400)
+http(directory+'?offset=-1',a,expected=400)
+http(path(ta,'directory/staff'),a)
+
 for who,role in [(t,'TEACHER'),(p,'PARENT'),(st,'STUDENT')]:http(path(ta,'memberships'),a,'PUT',{'subject':subject(who),'role':role,'active':'true'})
 http(path(ta,'teacher-classes'),a,'POST',{'subject':subject(t),'classId':ca})
 for who in [p,st]:http(path(ta,'student-access'),a,'POST',{'subject':subject(who),'studentId':x})
@@ -80,6 +95,22 @@ invoice=add(ta,a,'invoices',{'studentId':x,'reference':'fee-1','amount':'10000',
 payment={'invoiceId':invoice,'reference':'receipt-1','amount':'4000'}
 first=http(path(ta,'payments'),a,'POST',payment);second=http(path(ta,'payments'),a,'POST',payment)
 check(first['id']==second['id'] and second['replayed'],'Payment retry is idempotent')
+# Parallel replays and mixed-tenant requests exercise real connection-pool/RLS isolation.
+from concurrent.futures import ThreadPoolExecutor
+def concurrent_request(args):
+ target,who,method,body=args
+ headers={'Accept':'application/json','Authorization':'Bearer '+who}
+ if body is not None:headers['Content-Type']='application/json'
+ req=urllib.request.Request(API+target,data=None if body is None else json.dumps(body).encode(),headers=headers,method=method)
+ try:
+  with urllib.request.urlopen(req,timeout=20) as res:return res.status,json.load(res)
+ except urllib.error.HTTPError as err:return err.code,None
+calls=[(path(ta,'payments'),a,'POST',payment) for _ in range(6)]+[(path(ta,'students'),b,'GET',None),(path(tb,'students'),a,'GET',None),(path(ta,'students'),a,'GET',None),(path(tb,'students'),b,'GET',None)]
+with ThreadPoolExecutor(max_workers=10) as pool:out=list(pool.map(concurrent_request,calls))
+check(all(code==200 and body['id']==first['id'] and body['replayed'] for code,body in out[:6]),'Concurrent replay returns one existing payment')
+check([code for code,_ in out[6:8]]==[403,403],'Concurrent cross-tenant access denied')
+check({row['id'] for row in out[8][1]}=={x,y} and {row['id'] for row in out[9][1]}=={z},'Concurrent authorized requests retain their tenant context')
+
 http(path(ta,'payments'),a,'POST',{**payment,'reference':'receipt-2','amount':'6001'},400)
 check(http(path(ta,'invoices'),a)[0]['paid']==4000,'Rejected overpayment leaves ledger unchanged')
 e=add(ta,a,'exams',{'classId':ca,'name':'Mathematics','maxMarks':'100'})
@@ -133,6 +164,28 @@ check(not http(path(ta,'portal'),st)['privacy_requests'],'Other linked user cann
 http(path(ta,'privacy-requests/'+pr+'/status'),a,'PUT',{'status':'RESOLVED'})
 check(http(path(ta,'portal'),p)['privacy_requests'][0]['status']=='RESOLVED','Requester sees resolution status')
 http(path(ta,'privacy-requests/'+pr+'/status'),p,'PUT',{'status':'IN_REVIEW'},403)
+# Tenant-wide retention hold is administrative, audited and does not delete records.
+holdPath=path(ta,'retention-holds')
+http(holdPath,p,expected=403)
+http(holdPath,b,expected=403)
+http(holdPath,a,'POST',{'reason':''},400)
+http(holdPath,a,'POST',{'reason':'Test hold','tenantId':tb},400)
+hold=http(holdPath,a,'POST',{'reason':'Synthetic preservation requirement'})['id']
+http(holdPath,a,'POST',{'reason':'Duplicate active hold'},409)
+check(len(http(holdPath,a))==1,'One active retention hold')
+check(not http(path(tb,'retention-holds'),b),'Retention hold isolated from other tenant')
+erase=add(ta,p,'privacy-requests',{'kind':'ERASURE','details':'Synthetic erasure request'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'IN_REVIEW'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'},409)
+http(holdPath+'/'+hold+'/release',p,'POST',{'reason':'Unauthorized'},403)
+http(path(tb,'retention-holds/'+hold+'/release'),b,'POST',{'reason':'Foreign tenant'},404)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':''},400)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Synthetic preservation ended'})
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Replay'},409)
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'})
+check(len(http(path(ta,'students'),a))==2,'Case status does not erase student records')
+check(http(holdPath,a)[0]['released_at'] is not None,'Retention hold history retained')
+
 http(root+'/platform/metrics',a,expected=403)
 check(http(root+'/platform/metrics',op)['total_tenants']>=2,'Operator aggregate tenant count')
 # v0.3 operations: permission, same-school links, capacity and transition checks.
@@ -314,5 +367,7 @@ if os.environ.get('EDU_SKIP_RLS')!='1':
  r=subprocess.run(cmd[:-1]+[sql],text=True,capture_output=True);check(r.returncode!=0 and 'row-level security' in r.stderr,'RLS blocks cross-tenant direct inserts')
  sql="SELECT count(*) FROM notification_preferences;"
  check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Preference table fails closed without tenant context')
+ sql="SELECT count(*) FROM retention_holds;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Retention holds fail closed without tenant context')
 
 print(f'Integration suite: {passed} assertions passed')
