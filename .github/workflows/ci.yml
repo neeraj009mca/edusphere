@@ -85,3 +85,4 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
       - run: terraform init -backend=false
       - run: terraform validate
+      - run: bash -n ../../scripts/deploy-sandbox.sh

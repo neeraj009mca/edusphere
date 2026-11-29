@@ -37,7 +37,7 @@ public class PrivateDocumentStore {
  private static ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Private document storage unavailable");}
  private String put(UUID tenant,UUID id,boolean quarantine,byte[] bytes){
   try{
-   var response=client.putObject(PutObjectRequest.builder().bucket(bucket).expectedBucketOwner(owner).key(key(tenant,id,quarantine)).contentType("application/octet-stream").serverSideEncryption(ServerSideEncryption.AES256).build(),RequestBody.fromBytes(bytes));
+   var response=client.putObject(PutObjectRequest.builder().bucket(bucket).expectedBucketOwner(owner).key(key(tenant,id,quarantine)).contentType("application/octet-stream").serverSideEncryption(ServerSideEncryption.AWS_KMS).build(),RequestBody.fromBytes(bytes));
    String version=response.versionId();
    if(version==null||version.isBlank()||"null".equals(version)||version.length()>1024)throw unavailable();
    return version;

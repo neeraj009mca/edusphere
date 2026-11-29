@@ -41,3 +41,18 @@ assert all(v is True for k,v in cloud['aws_s3_bucket_public_access_block']['docu
 assert cloud['aws_cognito_user_pool']['main']['mfa_configuration']=='ON'
 assert all(not v['generate_secret'] and v['allowed_oauth_flows']==['code'] for v in cloud['aws_cognito_user_pool_client'].values())
 print('AWS foundation JSON parsed; 6 static safety assertions passed (not Terraform validation)')
+
+runtime=json.loads((root/'infra/aws-foundation/runtime.tf.json').read_text())
+assert runtime['variable']['runtime_enabled']['default'] is False
+assert runtime['variable']['runtime_desired_count']['default']==0
+rr=runtime['resource']
+assert rr['aws_ecs_service']['api']['network_configuration']['assign_public_ip'] is False
+assert rr['aws_lb_listener']['https']['protocol']=='HTTPS'
+assert rr['aws_ecs_service']['api']['deployment_circuit_breaker']['rollback']
+assert 'migration_db_secret_arn' not in rr['aws_iam_role_policy']['execution_secrets']['policy']
+assert 'app_db_secret_arn' not in rr['aws_iam_role_policy']['migration_secret']['policy']
+assert all(v is True for k,v in rr['aws_s3_bucket_public_access_block']['web'].items() if k not in ('bucket','count'))
+assert 'environment:sandbox' in rr['aws_iam_role']['github_sandbox']['assume_role_policy']
+assert 'kms:ViaService' in rr['aws_iam_role_policy']['application']['policy']
+assert 'sslmode=verify-full' in str(runtime['locals'])
+print('AWS runtime JSON parsed; 11 structural isolation/release assertions passed (not Terraform plan or deployment)')
