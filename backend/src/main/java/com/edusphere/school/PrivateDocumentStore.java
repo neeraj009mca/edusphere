@@ -14,24 +14,30 @@ import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.model.*;
 
 @Service
 public class PrivateDocumentStore {
  private static final int MAX=2097152;
  private final S3Client client;
+ private final S3Presigner presigner;
+ static final int SIGNED_SECONDS=60;
  private final String bucket,owner;
  @org.springframework.beans.factory.annotation.Autowired
- public PrivateDocumentStore(@Value("${edusphere.document-storage:database}") String mode,@Value("${edusphere.document-bucket:}") String bucket,@Value("${edusphere.document-region:ap-south-1}") String region,@Value("${edusphere.document-bucket-owner:}") String owner){
+ public PrivateDocumentStore(@Value("${edusphere.document-storage:database}") String mode,@Value("${edusphere.document-bucket:}") String bucket,@Value("${edusphere.document-region:ap-south-1}") String region,@Value("${edusphere.document-bucket-owner:}") String owner,@Value("${edusphere.document-signed-downloads-enabled:false}") boolean signedDownloads){
   if(!"database".equals(mode)&&!"s3".equals(mode))throw new IllegalStateException("Unknown document storage mode");
   this.bucket=bucket;this.owner=owner;
   if("s3".equals(mode)){
    if(!bucket.matches("[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")||!owner.matches("[0-9]{12}"))throw new IllegalStateException("Private S3 bucket and expected owner required");
    client=S3Client.builder().region(Region.of(region)).httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(Duration.ofSeconds(5)).socketTimeout(Duration.ofSeconds(15))).overrideConfiguration(c->c.apiCallTimeout(Duration.ofSeconds(30)).apiCallAttemptTimeout(Duration.ofSeconds(20))).build();
-  }else client=null;
+   presigner=signedDownloads?S3Presigner.builder().region(Region.of(region)).build():null;
+  }else{if(signedDownloads)throw new IllegalStateException("Signed downloads require S3 mode");client=null;presigner=null;}
  }
  // Test constructor does not configure credentials or access AWS.
- PrivateDocumentStore(S3Client client,String bucket,String owner){this.client=client;this.bucket=bucket;this.owner=owner;}
+ PrivateDocumentStore(S3Client client,String bucket,String owner){this(client,null,bucket,owner);}
+ PrivateDocumentStore(S3Client client,S3Presigner presigner,String bucket,String owner){this.client=client;this.presigner=presigner;this.bucket=bucket;this.owner=owner;}
  public boolean cloud(){return client!=null;}
  static String key(UUID tenant,UUID document,boolean quarantine){return (quarantine?"quarantine/":"released/")+tenant+"/"+document+".pdf";}
  private static ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Private document storage unavailable");}
@@ -59,5 +65,14 @@ public class PrivateDocumentStore {
    return data;
   }catch(SdkException|IOException e){throw unavailable();}
  }
- @PreDestroy void close(){if(client!=null)client.close();}
+ public String signedDownload(UUID tenant,UUID id,String version,String digest){
+  if(!cloud()||presigner==null)throw unavailable();
+  // Verify the released version and expected bucket owner before issuing a short-lived bearer URL.
+  read(tenant,id,version,digest);
+  try{var signed=presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(Duration.ofSeconds(SIGNED_SECONDS)).getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(key(tenant,id,false)).versionId(version).responseContentType("application/octet-stream").responseContentDisposition("attachment; filename=\"student-document.pdf\"").responseCacheControl("no-store").build()).build());
+   if(!signed.isBrowserExecutable()||!"https".equals(signed.url().getProtocol())||signed.url().getUserInfo()!=null)throw unavailable();
+   return signed.url().toExternalForm();
+  }catch(SdkException e){throw unavailable();}
+ }
+ @PreDestroy void close(){if(presigner!=null)presigner.close();if(client!=null)client.close();}
 }

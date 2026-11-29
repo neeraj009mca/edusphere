@@ -64,7 +64,7 @@ public class ExportController {
   add(out,new Dataset("support_grants","tenant_id,id,operator_subject,reason,requested_at,approved_by,expires_at,revoked_at","id","tenant_id=?",1));
   add(out,new Dataset("closure_requests","tenant_id,id,reason,requested_by,requested_at,approved_by,approved_at","id","tenant_id=?",1));
   add(out,new Dataset("student_documents","tenant_id,id,student_id,filename,digest,uploaded_by,created_at,storage_mode","id","tenant_id=?",1));
-  add(out,new Dataset("hosted_checkouts","tenant_id,id,kind,invoice_id,plan_id,amount,provider_link,provider_payment,status,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("hosted_checkouts","tenant_id,id,kind,invoice_id,plan_id,amount,provider_link,provider_payment,status,actor,created_at,merchant_account_reference","id","tenant_id=?",1));
   add(out,new Dataset("subscription_receipts","tenant_id,id,checkout_id,plan_id,amount,paid_at","id","tenant_id=?",1));
   add(out,new Dataset("notification_preferences","tenant_id,subject,channel,enabled,updated_at","subject,channel","tenant_id=?",1));
   add(out,new Dataset("retention_holds","tenant_id,id,reason,created_by,created_at,released_by,release_reason,released_at","id","tenant_id=?",1));
@@ -84,6 +84,14 @@ public class ExportController {
   add(out,new Dataset("library_fines","tenant_id,id,loan_id,overdue_days,daily_minor,amount_minor,status,reason,actor,created_at,resolution_reference,resolved_by,resolved_at","id","tenant_id=?",1));
   add(out,new Dataset("suppliers","tenant_id,id,school_id,name,code,actor,created_at","id","tenant_id=?",1));
   add(out,new Dataset("purchase_orders","tenant_id,id,school_id,supplier_id,item_id,reference,quantity,unit_minor,total_minor,status,actor,created_at,changed_by,changed_at,change_reason,movement_id","id","tenant_id=?",1));
+  add(out,new Dataset("grading_schemes","tenant_id,id,school_id,code,version,bands,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("exam_grade_assignments","tenant_id,id,exam_id,scheme_id,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("hostel_fee_charges","tenant_id,id,allocation_id,student_id,invoice_id,period_start,reason,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("class_branch_assignments","tenant_id,id,school_id,class_id,branch_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("staff_branch_assignments","tenant_id,id,school_id,staff_id,branch_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("branch_access_grants","tenant_id,id,role_id,school_id,branch_id,subject,created_by,created_at,revoked_at,revoked_by","id","tenant_id=?",1));
+  add(out,new Dataset("erasure_cases","tenant_id,id,privacy_request_id,outcome,evidence_reference,reason,requested_by,requested_at,status,reviewed_by,review_reason,reviewed_at,completion_reference,completed_by,completed_at","id","tenant_id=?",1));
+  add(out,new Dataset("provider_refund_requests","tenant_id,id,payment_id,provider_refund_id,amount,reason,evidence_reference,requested_by,requested_at,status,reviewed_by,review_reason,reviewed_at,ledger_refund_id,posted_by,posted_at","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}

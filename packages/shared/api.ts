@@ -17,3 +17,37 @@ export async function request<T>(base:string,token:string,path:string,method='GE
  return await response.json() as T;
 }
 export function display(key:string,value:unknown):string{if(value==null)return '—';if(typeof value==='number'&&['amount','paid','outstanding_minor','collected_minor','gross_minor','deductions_minor','net_minor','monthly_minor'].includes(key))return rupees(value);return typeof value==='object'?JSON.stringify(value):String(value);}
+
+// Existing teacher endpoints; no automatic retry of a non-idempotent publish.
+function homeworkText(value:string,max:number):string {
+ const text=value.trim();
+ if(!text||text.length>max)throw new Error('Enter text (maximum '+max+' characters)');
+ return text;
+}
+function homeworkId(value:string):string {
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw new Error('Select a valid record');
+ return value.toLowerCase();
+}
+export function teacherHomeworkPayload(classId:string,title:string,body:string,dueDate:string):Row {
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))throw new Error('Enter a valid due date (YYYY-MM-DD)');
+ const date=new Date(dueDate+'T00:00:00Z');
+ if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==dueDate)throw new Error('Enter a valid due date (YYYY-MM-DD)');
+ return {classId:homeworkId(classId),title:homeworkText(title,150),body:homeworkText(body,4000),dueDate};
+}
+export async function publishTeacherHomework(base:string,token:string,tenant:string,classId:string,title:string,body:string,dueDate:string,signal?:AbortSignal):Promise<Row>{
+ return request<Row>(base,token,tenantPath(tenant,'homework'),'POST',teacherHomeworkPayload(classId,title,body,dueDate),signal);
+}
+export async function recordTeacherFeedback(base:string,token:string,tenant:string,submissionId:string,feedback:string,signal?:AbortSignal):Promise<Row>{
+ return request<Row>(base,token,tenantPath(tenant,`extended/homework-submissions/${homeworkId(submissionId)}/feedback`),'PUT',{feedback:homeworkText(feedback,4000)},signal);
+}
+
+// Validate the path before appending encoded query parameters; do not relax tenantPath.
+export function tenantQueryPath(tenant:string,resource:string,query:Record<string,string>):string{
+ const path=tenantPath(tenant,resource),params=new URLSearchParams(query).toString();
+ return params?path+'?'+params:path;
+}
+export type AccessibleReport={title:string;lines:string[]};
+export function studentReportPath(tenant:string,student:string,academicYear:string,format:'pdf'|'json'|'text'='pdf'):string{
+ const year=academicYear.trim();if(!year||year.length>30)throw new Error('Enter an academic year label');
+ return tenantQueryPath(tenant,'reports/students/'+homeworkId(student)+'/report-card',{academicYear:year,format});
+}

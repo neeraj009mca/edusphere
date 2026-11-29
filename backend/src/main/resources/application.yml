@@ -45,8 +45,10 @@ edusphere:
   document-bucket: ${DOCUMENT_BUCKET:}
   document-region: ${DOCUMENT_REGION:ap-south-1}
   document-bucket-owner: ${DOCUMENT_BUCKET_OWNER:}
+  document-signed-downloads-enabled: ${DOCUMENT_SIGNED_DOWNLOADS_ENABLED:false}
   scanner-host: ${SCANNER_HOST:}
   scanner-port: ${SCANNER_PORT:3310}
+  fee-merchants-json: ${FEE_MERCHANTS_JSON:}
   fee-merchant-tenant: ${FEE_MERCHANT_TENANT:}
   fee-key: ${FEE_KEY:}
   fee-secret: ${FEE_SECRET:}
