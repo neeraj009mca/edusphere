@@ -35,6 +35,10 @@ edusphere:
   audience: ${OIDC_AUDIENCE:edusphere-api}
   platform-subject: ${PLATFORM_SUBJECT:disabled}
   allowed-origin: ${WEB_ORIGIN:http://localhost:5173}
+  document-storage: ${DOCUMENT_STORAGE:database}
+  document-bucket: ${DOCUMENT_BUCKET:}
+  document-region: ${DOCUMENT_REGION:ap-south-1}
+  document-bucket-owner: ${DOCUMENT_BUCKET_OWNER:}
   scanner-host: ${SCANNER_HOST:}
   scanner-port: ${SCANNER_PORT:3310}
   fee-merchant-tenant: ${FEE_MERCHANT_TENANT:}
