@@ -415,4 +415,42 @@ if os.environ.get('EDU_SKIP_RLS')!='1':
  sql="SELECT count(*) FROM retention_holds;"
  check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Retention holds fail closed without tenant context')
 
+# Dedicated admissions tenant; existing two-tenant baseline counts remain unchanged.
+tc=tenant('Test Gamma',a)
+sc=add(tc,a,'schools',{'name':'Gamma school','code':'G'})
+cc=add(tc,a,'classes',{'schoolId':sc,'name':'Grade 1','academicYear':'2026-27'})
+other=add(tc,a,'schools',{'name':'Other school','code':'OTHER'})
+other_class=add(tc,a,'classes',{'schoolId':other,'name':'Grade 1','academicYear':'2026-27'})
+archive=add(tc,a,'extended/academic-years',{'schoolId':sc,'label':'2000-01','startsOn':'2000-04-01','endsOn':'2001-03-31'})
+archived_class=add(tc,a,'classes',{'schoolId':sc,'name':'Archive','academicYear':'2000-01'})
+http(path(tc,'academic-years/'+archive+'/close'),a,'POST',{})
+admissions=path(tc,'admissions')
+app_body={'schoolId':sc,'reference':'ADM-1','name':'Synthetic Applicant'}
+http(admissions,b,expected=403)
+http(admissions,a,'POST',{**app_body,'schoolId':sb},404)
+application=http(admissions,a,'POST',app_body)['id']
+http(admissions,a,'POST',app_body,409)
+accept={'classId':cc,'admissionNo':'G01','reason':'Synthetic admission decision'}
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':cb},404)
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':other_class},404)
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':archived_class},409)
+check(not http(path(tc,'students'),a),'Failed admissions do not create student records')
+accepted=http(admissions+'/'+application+'/accept',a,'POST',accept)
+http(admissions+'/'+application+'/accept',a,'POST',accept,409)
+check(http(path(tc,'students'),a)[0]['id']==accepted['studentId'],'Admission creates exactly one student')
+check(http(admissions,a)[0]['status']=='ACCEPTED','Accepted application retained')
+second_app=http(admissions,a,'POST',{**app_body,'reference':'ADM-2'})['id']
+http(admissions+'/'+second_app+'/accept',a,'POST',accept,409)
+check(any(r['id']==second_app and r['status']=='PENDING' for r in http(admissions,a)),'Conflicting admission number rolls back decision')
+http(root+'/platform/tenants/'+tc+'/plan-assignments',op,'POST',{'planId':plan2,'reference':'gamma-limit'})
+http(admissions+'/'+second_app+'/accept',a,'POST',{**accept,'admissionNo':'G02'},409)
+http(admissions+'/'+second_app+'/decision',a,'PUT',{'status':'REJECTED','reason':'Synthetic decision'})
+http(admissions+'/'+second_app+'/accept',a,'POST',{**accept,'admissionNo':'G02'},409)
+third_app=http(admissions,a,'POST',{**app_body,'reference':'ADM-3'})['id']
+http(admissions+'/'+third_app+'/decision',a,'PUT',{'status':'WITHDRAWN','reason':'Applicant withdrew'})
+check(len(http(path(tc,'students'),a))==1,'Rejected and withdrawn applications do not enroll students')
+check(not http(path(tb,'admissions'),b),'Other tenant cannot see admission applications')
+if os.environ.get('EDU_SKIP_RLS')!='1':
+ sql="SELECT count(*) FROM admission_applications;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Admissions fail closed without tenant context')
 print(f'Integration suite: {passed} assertions passed')
