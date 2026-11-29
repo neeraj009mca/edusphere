@@ -1,0 +1,10 @@
+# Student lifecycle increment (V27)
+Admin-only web page and tenant-scoped API for reviewed batch promotions and document review evidence. The existing single-student transition and admission workflows remain unchanged.
+
+Promotion: define academic years and classes first. Select a source class and a target class in the same school whose dated academic year is later, started and not closed. Preview 1–200 active students. Review names and admission numbers, enter a reason, and confirm. The server compares a tenant/source/target/roster SHA-256 digest under the existing tenant transaction lock; a changed roster rejects the commit. All moves and the existing immutable transition history are written atomically. Exact request ID replay returns the recorded count; different inputs conflict. No automatic grade selection, scheduled job, cross-school transfer, class capacity assessment or graduation implied. Review all students before selecting commit.
+
+Document review: use the existing private scanned document upload/download workflow to examine evidence. Select a document in Student lifecycle, choose VERIFIED or REJECTED, record a reference to separately held evidence and a reason. The append-only review is an administrator attestation, not independent authenticity verification or malware rescan. Subsequent reviews preserve prior evidence; the latest review determines the displayed state. Do not put raw identity documents, passwords or personal data into the evidence reference. No public verification endpoint.
+
+Both tables use forced tenant RLS and explicit export columns. No credentials or document bytes are copied. New endpoints and UI require active ADMIN membership. The overview and history have bounded results (200 classes/documents, 100 runs/reviews); pagination and native UI are future work.
+
+Tests: domain rules for stable roster digest and year ordering; synthetic HTTP tests for authorization, stale digest, replay and transitions. Full CI and an actual reviewed document upload require validation. See the broader [feature roadmap](feature-roadmap.md).

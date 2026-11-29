@@ -841,7 +841,7 @@ check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isol
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==84,'Complete logical export dataset catalog')
+check(len(datasets)==87,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -890,3 +890,32 @@ check(not http(audit_search+'?from=2000-01-01&to=2000-01-01',a)['rows'],'Audit d
 for query in ['limit=0','limit=101','before=1','before=2&through=1','through=-1','through=9223372036854775808','from=2026-02-02&to=2026-02-01','target=invalid']:
  http(audit_search+'?'+query,a,expected=400)
 print(f'Integration suite including audit search: {passed} assertions passed')
+
+# Dedicated tenant exercises batch promotion and cross-tenant denials without changing earlier fixtures.
+life_t=tenant('Lifecycle Demo',a)
+life_school=add(life_t,a,'schools',{'name':'Lifecycle School','code':'L'})
+life_today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+old_start=life_today-timedelta(days=400);old_end=life_today-timedelta(days=2)
+new_start=life_today-timedelta(days=1);new_end=life_today+timedelta(days=360)
+for label,start,end in [('Prior',old_start,old_end),('Current',new_start,new_end)]:
+ add(life_t,a,'extended/academic-years',{'schoolId':life_school,'label':label,'startsOn':str(start),'endsOn':str(end)})
+old_class=add(life_t,a,'classes',{'schoolId':life_school,'name':'Grade 5','academicYear':'Prior'})
+new_class=add(life_t,a,'classes',{'schoolId':life_school,'name':'Grade 6','academicYear':'Current'})
+life_student=add(life_t,a,'students',{'schoolId':life_school,'classId':old_class,'admissionNo':'L1','name':'Synthetic Student'})
+life=path(life_t,'student-lifecycle')
+http(life,b,expected=403)
+http(life+'/promotions/preview',a,'POST',{'sourceClassId':old_class,'targetClassId':cb},404)
+params={'sourceClassId':old_class,'targetClassId':new_class}
+reviewed=http(life+'/promotions/preview',a,'POST',params)
+check(reviewed['studentCount']==1,'Promotion previews active class roster')
+commit={**params,'requestId':str(uuid.uuid4()),'digest':reviewed['digest'],'confirmed':True,'reason':'Reviewed annual promotion'}
+http(life+'/promotions/commit',a,'POST',{**commit,'confirmed':False},400)
+http(life+'/promotions/commit',a,'POST',{**commit,'digest':'0'*64},409)
+check(not http(life+'/promotions/commit',a,'POST',commit)['replayed'],'Reviewed promotion commits')
+check(http(life+'/promotions/commit',a,'POST',commit)['replayed'],'Exact promotion replay')
+check(http(path(life_t,'students'),a)[0]['class_id']==new_class,'Student class updated')
+check(len(http(path(life_t,'extended/student-transitions'),a))==1,'Promotion preserves transition history')
+http(life+'/documents/'+str(uuid.uuid4())+'/reviews',a,expected=404)
+http(life+'/documents/'+str(uuid.uuid4())+'/reviews',b,expected=403)
+check(not http(path(tb,'student-lifecycle'),b)['runs'],'Promotion runs tenant isolated')
+print(f'Integration suite including student lifecycle: {passed} assertions passed')
