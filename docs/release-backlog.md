@@ -20,3 +20,6 @@ Status: OPEN unless otherwise stated. Source code is an engineering baseline. Gi
 | ES-014 | Commercial acceptance | 54 functional and 12 non-functional requirements traced to passing evidence; UAT, defect triage, operational runbooks and authorized production approval. |
 
 Managed logout source is added in the GitHub import update, with 12 passing new URL tests. Actual browser/device/provider acceptance remains ES-002. None of these release gates should be marked complete based on source-level coverage alone. Use `docs/requirements/05-Traceability.csv` and `docs/release-gates-v06.md` alongside this backlog.
+
+## Commercial extension increments
+School engagement V22 implements school calendar, student leave approval, class-scoped parent-teacher appointments and a read-only student overview. See [school engagement](school-engagement.md). Remaining commercial work includes white-label logo/domains, feature entitlements, role dashboards, student profile extensions and data import, fee automation, certificates, admission CRM, accounting, timetable automation, native apps/notifications, front office, GPS/device integrations, SaaS billing and optional AI. Provider credentials, legal review, deployment and verified commercial acceptance are separate gates. No issue closure is implied.

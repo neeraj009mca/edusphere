@@ -85,6 +85,49 @@ http(path(ta,'student-access'),a,'POST',{'subject':subject(st),'studentId':y},40
 http(path(ta,'students'),p,expected=403)
 check([r['id'] for r in http(path(ta,'portal'),p)['children']]==[x],'Parent only sees linked child')
 check([r['id'] for r in http(path(ta,'portal'),t)['students']]==[x],'Teacher sees assigned class only')
+# School engagement: tenant and role scoped calendar, leave, meeting and profile.
+eng=path(ta,'engagement')
+edate=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()+timedelta(days=2)
+event={'schoolId':sa,'title':'School cultural day','kind':'EVENT','startsOn':str(edate),'endsOn':str(edate),'details':'School assembly'}
+http(eng,b,expected=403)
+http(eng+'/calendar',p,'POST',event,403)
+http(eng+'/calendar',a,'POST',{**event,'schoolId':sb},404)
+eid=http(eng+'/calendar',a,'POST',event)['id']
+for who in [p,st,t]:check(eid in {r['id'] for r in http(eng,who)['calendar']},'Calendar visible to authorized school users')
+check(not http(path(tb,'engagement'),b)['calendar'],'Foreign tenant calendar excluded')
+http(eng+'/calendar/'+eid+'/cancel',a,'POST',{})
+check(not http(eng,p)['calendar'],'Cancelled calendar event hidden from parent')
+http(eng+'/calendar/'+eid+'/cancel',a,'POST',{},409)
+leave={'studentId':x,'startsOn':str(edate),'endsOn':str(edate),'reason':'Family event'}
+http(eng+'/leaves',t,'POST',leave,403)
+http(eng+'/leaves',p,'POST',{**leave,'studentId':y},403)
+lid=http(eng+'/leaves',p,'POST',leave)['id']
+http(eng+'/leaves',st,'POST',leave,409)
+check(not http(eng,st)['leaves'],'Other linked user cannot read private leave request')
+http(eng+'/leaves/'+lid+'/decision',p,'PUT',{'status':'APPROVED','reason':'Forbidden'},403)
+http(eng+'/leaves/'+lid+'/decision',a,'PUT',{'status':'APPROVED','reason':'Approved by office'})
+check(http(eng,p)['leaves'][0]['status']=='APPROVED','Parent sees approved leave')
+http(eng+'/leaves/'+lid+'/cancel',p,'POST',{},409)
+http(eng+'/leaves/'+lid+'/decision',a,'PUT',{'status':'REJECTED','reason':'Invalid transition'},409)
+slot={'classId':ca,'startsAt':str(edate)+'T10:00:00+05:30','endsAt':str(edate)+'T10:20:00+05:30','location':'Room 1'}
+http(eng+'/slots',p,'POST',slot,403)
+http(eng+'/slots',t,'POST',{**slot,'classId':ca2},403)
+sid=http(eng+'/slots',t,'POST',slot)['id']
+http(eng+'/slots',t,'POST',slot,409)
+http(eng+'/bookings',st,'POST',{'slotId':sid,'studentId':x},403)
+http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':y},403)
+bid=http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x})['id']
+http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x},409)
+check(http(eng,t)['bookings'][0]['id']==bid,'Teacher sees own meeting booking')
+http(eng+'/bookings/'+bid+'/cancel',p,'POST',{})
+bid2=http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x})['id']
+http(eng+'/slots/'+sid+'/cancel',t,'POST',{})
+check(all(r['cancelled_at'] for r in http(eng,p)['bookings']),'Slot cancellation cancels booking')
+http(eng+'/students/'+y+'/profile',p,expected=403)
+http(eng+'/students/'+x+'/profile',t,expected=403)
+http(eng+'/students/'+z+'/profile',a,expected=404)
+check(http(eng+'/students/'+x+'/profile',p)['student']['id']==x,'Linked student profile')
+
 att={'studentId':x,'day':'2026-11-28','status':'PRESENT'}
 http(path(ta,'attendance'),t,'PUT',att);http(path(ta,'attendance'),t,'PUT',att)
 http(path(ta,'attendance'),t,'PUT',{**att,'status':'ABSENT'},409)
@@ -759,7 +802,7 @@ for resource in ['driver-assignments','transport-stop-assignments','hostel-reser
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==75,'Complete logical export dataset catalog')
+check(len(datasets)==79,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
