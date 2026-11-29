@@ -37,6 +37,10 @@ try{
  await page.getByLabel('Brand initials',{exact:true}).fill('BA');
  await page.getByLabel('School motto',{exact:true}).fill('Learning together');
  assert.equal(await page.locator('.theme-card').count(),12);
+ await page.getByLabel('Theme palette',{exact:true}).selectOption('#146c94');
+ await page.getByRole('button',{name:'Use color #146c94',pressed:true}).waitFor();
+ await page.getByLabel('Accent theme',{exact:true}).selectOption('#a13d4e');
+ assert.equal(await page.getByLabel('Accent color (custom hex)',{exact:true}).inputValue(),'#a13d4e');
  await page.getByRole('button',{name:'Use color #6d439c'}).click();
  await page.getByRole('button',{name:'Use color #6d439c',pressed:true}).waitFor();
  assert.ok((await page.locator('.appearance-preview').textContent()).includes('Royal Purple'));
@@ -59,6 +63,16 @@ try{
  assert.equal(await page.locator('.shell').getAttribute('data-palette'),'Emerald Green');
  await page.getByRole('button',{name:'Light mode'}).click();
  await page.screenshot({path:'dashboard-verification.png',fullPage:true});
+ // Failure of the new endpoint must not masquerade as an empty school list.
+ await page.route('**/api/v1/t/*/appearance',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"Unavailable"}'}));
+ await page.getByRole('button',{name:'School appearance',exact:true}).click();
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByText('School appearance could not be loaded.',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Create a school before customizing its workspace.',{exact:true}).count(),0);
+ await page.unroute('**/api/v1/t/*/appearance');
+ await page.getByRole('button',{name:'Retry appearance'}).click();
+ await page.getByLabel('Theme palette',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Theme palette',{exact:true}).inputValue(),'#0b766e');
  await page.getByLabel('Find a module').fill('students');
  await page.getByRole('button',{name:'Students',exact:true}).click();
  await page.getByRole('searchbox').waitFor();
