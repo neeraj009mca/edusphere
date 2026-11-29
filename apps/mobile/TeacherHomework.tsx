@@ -2,9 +2,9 @@ import React,{useEffect,useRef,useState} from 'react';
 import {View,Text,TextInput,Pressable,StyleSheet} from 'react-native';
 import {display,publishTeacherHomework,recordTeacherFeedback,teacherHomeworkPayload,type Row} from '../../packages/shared/api';
 
-type Props={base:string;token:string;tenant:string;mode:'publish'|'feedback';portal:Row;disabled:boolean;onSaved:()=>void};
+type Props={accent?:string;base:string;token:string;tenant:string;mode:'publish'|'feedback';portal:Row;disabled:boolean;onSaved:()=>void};
 const rows=(value:unknown):Row[]=>Array.isArray(value)?value as Row[]:[];
-export function TeacherHomework({base,token,tenant,mode,portal,disabled,onSaved}:Props){
+export function TeacherHomework({accent='#3155a6',base,token,tenant,mode,portal,disabled,onSaved}:Props){
  const [selected,setSelected]=useState(''),[title,setTitle]=useState(''),[body,setBody]=useState(''),[dueDate,setDueDate]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort()},[]);
@@ -31,14 +31,14 @@ export function TeacherHomework({base,token,tenant,mode,portal,disabled,onSaved}
   <Text style={styles.heading}>{mode==='publish'?'Publish homework':'Record homework feedback'}</Text>
   <Text>{mode==='publish'?'Choose an assigned class. Homework is published immediately.':'Choose an unreviewed submission. Feedback cannot be edited after saving.'}</Text>
   {options.length===0?<Text>{mode==='publish'?'No assigned classes.':'No pending submissions.'}</Text>:null}
-  {options.filter(row=>typeof row.id==='string').map(row=><Pressable key={String(row.id)} accessibilityRole="radio" accessibilityState={{checked:selected===row.id,disabled:blocked}} disabled={blocked} style={[styles.choice,selected===row.id&&styles.selected]} onPress={()=>{if(selected!==row.id&&mode==='feedback')setBody('');setSelected(String(row.id));setError('')}}><Text style={styles.choiceText}>{mode==='publish'?display('name',row.name)+' • '+display('academic_year',row.academic_year):'Student '+display('student_id',row.student_id)+' • Submission '+display('id',row.id)}</Text></Pressable>)}
+  {options.filter(row=>typeof row.id==='string').map(row=><Pressable key={String(row.id)} accessibilityRole="radio" accessibilityState={{checked:selected===row.id,disabled:blocked}} disabled={blocked} style={[styles.choice,selected===row.id&&[styles.selected,{borderColor:accent}]]} onPress={()=>{if(selected!==row.id&&mode==='feedback')setBody('');setSelected(String(row.id));setError('')}}><Text style={styles.choiceText}>{mode==='publish'?display('name',row.name)+' • '+display('academic_year',row.academic_year):'Student '+display('student_id',row.student_id)+' • Submission '+display('id',row.id)}</Text></Pressable>)}
   {chosen?<View>
    {mode==='publish'?<>
     <Text>Title</Text><TextInput accessibilityLabel="Homework title" editable={!blocked} maxLength={150} value={title} onChangeText={setTitle} style={styles.input}/>
     <Text>Due date (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Homework due date" editable={!blocked} maxLength={10} placeholder="YYYY-MM-DD" value={dueDate} onChangeText={setDueDate} style={styles.input}/>
    </>:<Text>Submission: {display('body',chosen.body)}</Text>}
    <Text>{mode==='publish'?'Instructions':'Feedback'}</Text><TextInput accessibilityLabel={mode==='publish'?'Homework instructions':'Homework feedback'} editable={!blocked} multiline maxLength={4000} value={body} onChangeText={setBody} style={styles.input}/>
-   <Pressable accessibilityRole="button" accessibilityState={{disabled:blocked||!valid}} disabled={blocked||!valid} style={[styles.button,(blocked||!valid)&&styles.inactive]} onPress={()=>void save()}><Text style={styles.buttonText}>{busy?'Saving…':mode==='publish'?'Publish homework':'Save feedback'}</Text></Pressable>
+   <Pressable accessibilityRole="button" accessibilityState={{disabled:blocked||!valid}} disabled={blocked||!valid} style={[styles.button,{backgroundColor:accent},(blocked||!valid)&&styles.inactive]} onPress={()=>void save()}><Text style={styles.buttonText}>{busy?'Saving…':mode==='publish'?'Publish homework':'Save feedback'}</Text></Pressable>
   </View>:null}
   {error?<Text accessibilityRole="alert" style={styles.error}>{error}</Text>:null}
  </View>

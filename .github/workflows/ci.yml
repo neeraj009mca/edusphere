@@ -51,7 +51,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-verification
-          path: apps/web/browser-verification.png
+          path: |
+            apps/web/browser-verification.png
+            apps/web/dashboard-verification.png
           if-no-files-found: ignore
       - if: always()
         run: docker compose logs --no-color > integration.log
