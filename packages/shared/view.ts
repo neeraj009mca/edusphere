@@ -13,3 +13,8 @@ export function csvRows(rows:Row[]):string{
  const cell=(value:string)=>'"'+(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';
  return [keys.map(cell).join(','),...rows.map(r=>keys.map(k=>cell(display(k,r[k]))).join(','))].join('\r\n');
 }
+
+/** Staff imports do not require a class; every other form field remains required. */
+export function formFieldRequired(field:string,formKind:string,importKind:string|undefined):boolean {
+ return !(field==='classId'&&formKind.startsWith('import-')&&importKind==='STAFF');
+}

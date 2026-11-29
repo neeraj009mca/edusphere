@@ -34,6 +34,19 @@ a,b,t,p,st=(token(x) for x in ['admin-a','admin-b','teacher','parent','student']
 root='/api/v1'; suffix=uuid.uuid4().hex[:10]
 http(root+'/me/memberships',expected=401)
 http(root+'/me/memberships','invalid',expected=401)
+# Browser-origin CORS is an actual runtime contract, not a source-only assertion.
+def preflight(origin):
+ req=urllib.request.Request(API+root+'/me/memberships',method='OPTIONS',headers={'Origin':origin,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'authorization,content-type'})
+ try:
+  with urllib.request.urlopen(req,timeout=10) as r:return r.status,r.headers
+ except urllib.error.HTTPError as e:return e.code,e.headers
+status,headers=preflight('http://localhost:5173')
+check(status==200 and headers.get('Access-Control-Allow-Origin')=='http://localhost:5173' and 'GET' in headers.get('Access-Control-Allow-Methods','') and 'authorization' in headers.get('Access-Control-Allow-Headers','').lower(),'Browser preflight accepts configured web origin and bearer header')
+status,headers=preflight('https://untrusted.example.invalid')
+check(status==403 and headers.get('Access-Control-Allow-Origin') is None,'Untrusted browser origin rejected')
+req=urllib.request.Request(API+root+'/me/memberships',headers={'Origin':'http://localhost:5173','Authorization':'Bearer '+a})
+with urllib.request.urlopen(req,timeout=10) as r:check(r.status==200 and r.headers.get('Access-Control-Allow-Origin')=='http://localhost:5173','Authenticated cross-origin API request allowed')
+
 http(root+'/platform/tenants',a,'POST',{'name':'No','slug':'no-'+suffix,'adminSubject':subject(a)},403)
 def tenant(name,token_):return http(root+'/platform/tenants',op,'POST',{'name':name,'slug':name.lower().replace(' ','-')+'-'+suffix,'adminSubject':subject(token_)})['id']
 ta,tb=tenant('Test Alpha',a),tenant('Test Beta',b)
@@ -45,6 +58,7 @@ ca2=add(ta,a,'classes',{'schoolId':sa,'name':'Grade 6','academicYear':'2026-27'}
 student=lambda s,c,n:{'schoolId':s,'classId':c,'admissionNo':n,'name':'Synthetic '+n}
 x=add(ta,a,'students',student(sa,ca,'A01'));y=add(ta,a,'students',student(sa,ca2,'A02'));z=add(tb,b,'students',student(sb,cb,'B01'))
 http(path(ta,'students'),b,expected=403);http(path(tb,'students'),a,expected=403)
+http(path(str(uuid.uuid4()),'students'),a,expected=403)
 http(path(ta,'students'),a,'POST',student(sa,cb,'bad'),409)
 http(path(ta,'students'),a,'POST',student(sa,ca,'A01'),409)
 check({r['id'] for r in http(path(ta,'students'),a)}=={x,y},'Tenant A only sees its own students')
@@ -200,6 +214,9 @@ add(ta,a,'extended/transport-stops',{'routeId':route,'name':'Synthetic stop','se
 http(path(ta,'extended/transport-stops'),a,'POST',{'routeId':route,'name':'Duplicate stop','sequenceNo':'1'},409)
 imp={'kind':'STAFF','schoolId':sa,'reference':'import-1','rows':'I01\tSynthetic Staff 1\nI02\tSynthetic Staff 2'}
 http(path(ta,'imports/preview'),p,'POST',imp,403)
+for malformed in ['X\tName\t','\tX\tName','X\tName\n\n']:
+ http(path(ta,'imports/preview'),a,'POST',{**imp,'rows':malformed},400)
+ http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':malformed},400)
 preview=http(path(ta,'imports/preview'),a,'POST',imp)
 check(preview['valid'] and preview['rows']==2,'Staff import preview')
 http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':'wrong'},409)
@@ -280,4 +297,5 @@ if os.environ.get('EDU_SKIP_RLS')!='1':
  lines=subprocess.check_output(cmd,text=True).splitlines();counts=[int(v) for v in lines if v.isdigit()];check(counts==[0,2,0,1,0],f'RLS fail closed and pooled context reset: {counts}')
  sql=f"BEGIN; SELECT set_config('edu.tenant','{ta}',true); INSERT INTO schools(tenant_id,id,name,code) VALUES('{tb}','{uuid.uuid4()}','forbidden','FORBIDDEN'); COMMIT;"
  r=subprocess.run(cmd[:-1]+[sql],text=True,capture_output=True);check(r.returncode!=0 and 'row-level security' in r.stderr,'RLS blocks cross-tenant direct inserts')
+
 print(f'Integration suite: {passed} assertions passed')
