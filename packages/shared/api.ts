@@ -11,9 +11,10 @@ export function toMinor(input:string):string {
  const [whole,fraction='']=input.split('.');const result=Number(whole)*100+Number(fraction.padEnd(2,'0'));
  if(result<=0||result>100_000_000_000)throw new Error('Amount out of range');return String(result);
 }
+export class ApiHttpError extends Error {constructor(public readonly status:number,message:string){super(message);}}
 export async function request<T>(base:string,token:string,path:string,method='GET',body?:Row,signal?:AbortSignal):Promise<T>{
  const response=await fetch(base.replace(/\/$/,'')+'/api/v1'+path,{method,headers:{Authorization:`Bearer ${token}`,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal,cache:'no-store'});
- if(!response.ok){let message=`Request failed (${response.status})`;try{const error=await response.json();if(typeof error.error==='string')message=error.error;}catch{}throw new Error(message);}
+ if(!response.ok){let message=`Request failed (${response.status})`;try{const error=await response.json();if(typeof error.error==='string')message=error.error;}catch{}throw new ApiHttpError(response.status,message);}
  return await response.json() as T;
 }
 export function display(key:string,value:unknown):string{if(value==null)return '—';if(typeof value==='number'&&['amount','paid','outstanding_minor','collected_minor','gross_minor','deductions_minor','net_minor','monthly_minor'].includes(key))return rupees(value);return typeof value==='object'?JSON.stringify(value):String(value);}
@@ -94,4 +95,23 @@ export function workspaceTheme(input:unknown){
  const sidebar=preset?.sidebar??mixHex(accent,'#101827',.72);
  const secondary=readableAccent(preset?.secondary??mixHex(accent,'#56419b',.42));
  return {name:preset?.name??'Custom palette',accent,sidebar,secondary,canvas:mixHex(accent,'#f9fafc',.95),soft:mixHex(accent,'#ffffff',.90),border:mixHex(accent,'#e5eaf0',.94),darkCanvas:mixHex(sidebar,'#101827',.75),darkPaper:mixHex(sidebar,'#192538',.62)};
+}
+
+/** Only administrators can use the pre-V21 endpoints; no fallback on authentication,
+ * authorization, transient server failures or malformed responses. */
+export async function loadSchoolAppearance(base:string,token:string,tenant:string,admin:boolean,signal?:AbortSignal):Promise<{rows:SchoolAppearance[];legacy:boolean}>{
+ try{
+  const rows=await request<SchoolAppearance[]>(base,token,tenantPath(tenant,'appearance'),'GET',undefined,signal);
+  if(!Array.isArray(rows))throw new Error('Unexpected appearance response');
+  return {rows,legacy:false};
+ }catch(e){
+  if(signal?.aborted||!admin||!(e instanceof ApiHttpError)||![404,405].includes(e.status))throw e;
+  const [schools,branding]=await Promise.all([request<Row[]>(base,token,tenantPath(tenant,'schools'),'GET',undefined,signal),request<Row[]>(base,token,tenantPath(tenant,'extended/school-branding'),'GET',undefined,signal)]);
+  if(!Array.isArray(schools)||!Array.isArray(branding))throw new Error('Unexpected basic branding response');
+  const rows:SchoolAppearance[]=schools.map(s=>{
+   const b=branding.find(x=>x.school_id===s.id);
+   return {school_id:String(s.id),display_name:String(b?.display_name??s.name),accent:typeof b?.accent==='string'&&/^#[0-9a-f]{6}$/i.test(b.accent)?b.accent:DEFAULT_ACCENT,motto:'School workspace',initials:'E',default_theme:'LIGHT',density:'COMFORTABLE'};
+  });
+  return {rows,legacy:true};
+ }
 }
