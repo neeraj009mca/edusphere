@@ -1,2 +1,5 @@
 # Delegated directory access
 Custom named roles currently carry one allowlisted read capability, scoped to an explicit school and active teacher membership. Only tenant administrators manage roles and grants. Revocation and disabling are immediate; no delegated access to mutation or legacy admin APIs. This is not yet the full branch-level authorization matrix. Grants should be reviewed on membership change; disable or revoke obsolete grants before reactivation. No identity-provider roles are changed.
+
+## Branch directory grants
+V18 adds explicit class/staff branch assignments and separate branch-only grants using the existing allowlisted directory roles. Only tenant administrators can assign, clear, grant, revoke or disable. Existing school-wide grants are unchanged; branch-only permissions cannot grant access to an unassigned class or staff member, another branch, another school or any mutation. Membership deactivation revokes both types of grant. The web release controls provide role and assignment management. These are directory read scopes, not a complete permission matrix for all modules.

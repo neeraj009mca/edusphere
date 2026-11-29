@@ -51,6 +51,11 @@
     "alarm_topic_arn": {
       "type": "string",
       "default": ""
+    },
+    "document_signed_downloads_enabled": {
+      "type": "bool",
+      "default": false,
+      "description": "Explicit opt-in for 60-second bearer downloads of verified released S3 document versions."
     }
   },
   "data": {
@@ -156,6 +161,10 @@
           {
             "name": "NOTIFICATION_DELIVERY_ENABLED",
             "value": "false"
+          },
+          {
+            "name": "DOCUMENT_SIGNED_DOWNLOADS_ENABLED",
+            "value": "${tostring(var.document_signed_downloads_enabled)}"
           }
         ],
         "secrets": [

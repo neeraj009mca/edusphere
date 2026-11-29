@@ -87,6 +87,9 @@ public class ExportController {
   add(out,new Dataset("grading_schemes","tenant_id,id,school_id,code,version,bands,created_by,created_at","id","tenant_id=?",1));
   add(out,new Dataset("exam_grade_assignments","tenant_id,id,exam_id,scheme_id,created_by,created_at","id","tenant_id=?",1));
   add(out,new Dataset("hostel_fee_charges","tenant_id,id,allocation_id,student_id,invoice_id,period_start,reason,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("class_branch_assignments","tenant_id,id,school_id,class_id,branch_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("staff_branch_assignments","tenant_id,id,school_id,staff_id,branch_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("branch_access_grants","tenant_id,id,role_id,school_id,branch_id,subject,created_by,created_at,revoked_at,revoked_by","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
