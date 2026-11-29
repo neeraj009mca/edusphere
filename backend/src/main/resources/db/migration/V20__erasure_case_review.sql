@@ -13,6 +13,6 @@ CREATE TABLE erasure_cases(
 CREATE UNIQUE INDEX one_open_erasure_case ON erasure_cases(tenant_id,privacy_request_id) WHERE status<>'REJECTED';
 ALTER TABLE erasure_cases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE erasure_cases FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_guard ON erasure_cases USING (tenant_id=nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id=nullif(current_setting('edu.tenant',true),'')::uuid);
+CREATE POLICY tenant_guard ON erasure_cases USING (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid);
 GRANT SELECT,INSERT ON erasure_cases TO edu_app;
 GRANT UPDATE(status,reviewed_by,review_reason,reviewed_at,completion_reference,completed_by,completed_at) ON erasure_cases TO edu_app;
