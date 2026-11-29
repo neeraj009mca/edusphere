@@ -144,10 +144,38 @@ copy=add(ta,a,'library-copies',{'schoolId':sa,'title':'Synthetic textbook','acce
 loan={'copyId':copy,'studentId':x,'issuedOn':'2026-11-28','dueOn':'2026-12-05'}
 loan_id=add(ta,a,'library-loans',loan)
 http(path(ta,'library-loans'),a,'POST',loan,409)
+# Reservation and renewal state machine, with tenant and borrower constraints.
+from datetime import datetime, timedelta, timezone
+today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+reserve=path(ta,'library-reservations')
+reservation_body={'copyId':copy,'studentId':y,'expiresOn':str(today+timedelta(days=7))}
+http(reserve,p,expected=403)
+http(reserve,a,'POST',{**reservation_body,'studentId':z},404)
+http(reserve,a,'POST',{**reservation_body,'studentId':x},409)
+http(reserve,a,'POST',{**reservation_body,'expiresOn':str(today-timedelta(days=1))},400)
+renew_path=path(ta,'library-loans/'+loan_id+'/renew')
+http(renew_path,a,'POST',{'dueOn':'2026-12-04','reason':'Invalid renewal'},400)
+http(renew_path,a,'POST',{'dueOn':'2026-12-10','reason':'Synthetic extension'})
+reservation=http(reserve,a,'POST',reservation_body)['id']
+http(reserve,a,'POST',reservation_body,409)
+http(renew_path,a,'POST',{'dueOn':'2026-12-12','reason':'Competing reservation'},409)
+http(path(tb,'library-reservations/'+reservation+'/cancel'),b,'POST',{'reason':'Foreign'},404)
+check(http(reserve,a)[0]['state']=='HELD','Active library reservation retained')
+
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-27'},400)
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'})
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'},409)
 check(http(path(ta,'library-copies'),a)[0]['available'],'Returned book available')
+http(path(ta,'library-loans'),a,'POST',loan,409)
+reserved_loan=add(ta,a,'library-loans',{**loan,'studentId':y})
+check(http(reserve,a)[0]['state']=='FULFILLED','Issuing to reserved student fulfills reservation')
+http(path(ta,'library-loans/'+reserved_loan+'/return'),a,'PUT',{'returnedOn':'2026-11-29'})
+http(renew_path,a,'POST',{'dueOn':'2026-12-20','reason':'Returned loan'},409)
+reservation2=http(reserve,a,'POST',reservation_body)['id']
+http(reserve+'/'+reservation2+'/cancel',a,'POST',{'reason':'No longer needed'})
+http(reserve+'/'+reservation2+'/cancel',a,'POST',{'reason':'Replay'},409)
+check(any(r['id']==reservation2 and r['state']=='CANCELLED' for r in http(reserve,a)),'Cancellation retained in history')
+
 http(path(ta,'library-loans'),a,'POST',{**loan,'studentId':z},404)
 item=add(ta,a,'inventory',{'schoolId':sa,'name':'Pencils','sku':'P1'})
 move={'itemId':item,'delta':'20','reason':'Initial count'}
@@ -204,6 +232,23 @@ resident=add(ta,a,'operations/hostel-allocations',{'roomId':room,'studentId':x,'
 http(path(ta,'operations/hostel-allocations'),a,'POST',{'roomId':room,'studentId':y,'startedOn':'2026-11-28'},409)
 http(path(ta,'operations/hostel-allocations/'+resident+'/close'),a,'PUT',{'endedOn':'2026-11-29'})
 staff=add(ta,a,'staff',{'schoolId':sa,'name':'Synthetic Staff','employeeNo':'P001'})
+leave_path=path(ta,'staff-leave')
+leave_body={'staffId':staff,'startsOn':'2026-12-01','endsOn':'2026-12-03','kind':'ANNUAL','reason':'Synthetic annual leave'}
+http(leave_path,p,expected=403)
+http(leave_path,a,'POST',{**leave_body,'endsOn':'2026-11-30'},400)
+http(leave_path,a,'POST',{**leave_body,'kind':'INVALID'},400)
+leave=http(leave_path,a,'POST',leave_body)['id']
+http(leave_path,a,'POST',{**leave_body,'startsOn':'2026-12-03','endsOn':'2026-12-04'},409)
+http(leave_path+'/'+leave+'/decision',p,'PUT',{'status':'APPROVED','reason':'Unauthorized'},403)
+http(path(tb,'staff-leave/'+leave+'/decision'),b,'PUT',{'status':'APPROVED','reason':'Foreign'},404)
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'APPROVED','reason':'Approved by school'})
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'REJECTED','reason':'Invalid transition'},409)
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'CANCELLED','reason':'Cancelled by school'})
+check(http(leave_path,a)[0]['status']=='CANCELLED','Leave state and history preserved')
+leave2=http(leave_path,a,'POST',leave_body)['id']
+http(leave_path+'/'+leave2+'/decision',a,'PUT',{'status':'REJECTED','reason':'Synthetic decision'})
+check(not http(path(tb,'staff-leave'),b),'Leave is tenant isolated')
+
 pay={'staffId':staff,'periodStart':'2026-11-01','grossMinor':'10000','deductionsMinor':'2000'}
 record=add(ta,a,'operations/payroll-records',pay)
 http(path(ta,'operations/payroll-records'),a,'POST',pay,409)
