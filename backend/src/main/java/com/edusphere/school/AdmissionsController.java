@@ -19,8 +19,9 @@ public class AdmissionsController {
  private static ResponseStatusException conflict(String reason){return new ResponseStatusException(HttpStatus.CONFLICT,reason);}
  private Map<String,Object> one(String sql,Object... args){var rows=db.queryForList(sql,args);if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Record not found");return rows.getFirst();}
  private static void exact(Map<String,String> body,String... fields){if(body==null||!body.keySet().equals(Set.of(fields)))throw new IllegalArgumentException("Unexpected or missing fields");}
- @GetMapping public Object list(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant){
-  return scope.inTenant(tenant,j.getSubject(),true,()->ResponseEntity.ok().header("Cache-Control","no-store").body(db.queryForList("select id,school_id,reference,name,status,student_id,created_at,decided_at from admission_applications order by created_at desc,id limit 200")));
+ @GetMapping public ResponseEntity<?> list(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@RequestParam(defaultValue="200") int limit,@RequestParam(defaultValue="0") int offset){
+  if(limit<1||limit>200||offset<0||offset>100000)throw new IllegalArgumentException("Invalid pagination");
+  return scope.inTenant(tenant,j.getSubject(),true,()->ResponseEntity.ok().header("Cache-Control","no-store").body(db.queryForList("select id,school_id,reference,name,status,student_id,created_at,decided_at,decided_by,decision_reason from admission_applications order by created_at desc,id limit ? offset ?",limit,offset)));
  }
  @PostMapping public Object create(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@RequestBody Map<String,String> body){
   String actor=j.getSubject();return scope.inTenant(tenant,actor,true,()->{

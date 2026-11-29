@@ -18,10 +18,11 @@ public class ImportController {
   if(!Set.of("preview","commit").contains(action))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   String kind=Rules.text(b.get("kind"),10);if(!Set.of("STUDENT","STAFF").contains(kind))throw new IllegalArgumentException();boolean students="STUDENT".equals(kind);
   UUID school=Rules.uuid(b.get("schoolId"));UUID clazz=students?Rules.uuid(b.get("classId")):null;String ref=Rules.text(b.get("reference"),80);String raw=b.get("rows");
-  List<ImportRules.Entry> rows;try{rows=ImportRules.parse(raw);}catch(IllegalArgumentException e){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,e.getMessage());}
+  if(raw==null||raw.length()>100000||raw.isBlank())throw new IllegalArgumentException("Invalid import size");
   String digest=ImportRules.digest(kind,school.toString(),Objects.toString(clazz,""),raw);
   var existing=db.queryForList("select id,digest,row_count from import_batches where reference=?",ref);
   if(!existing.isEmpty()){var old=existing.getFirst();if(!digest.equals(old.get("digest")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Import reference already used for different content");return Map.of("id",old.get("id"),"rows",old.get("row_count"),"replayed",true);}
+  List<ImportRules.Entry> rows;try{rows=ImportRules.parse(raw);}catch(IllegalArgumentException e){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,e.getMessage());}
   List<String> errors=new ArrayList<>();
   if(db.queryForObject("select count(*) from schools where id=?",Long.class,school)!=1)errors.add("School not found");
   if(students&&db.queryForObject("select count(*) from classes where id=? and school_id=?",Long.class,clazz,school)!=1)errors.add("Class not found in school");

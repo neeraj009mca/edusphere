@@ -42,7 +42,7 @@ public class BillingControlsController {
    var row=one("select status,requested_by from merchant_onboarding where id=?",id);String current=(String)row.get("status");
    if(j.getSubject().equals(row.get("requested_by")))throw TenantService.denied();
    if(!(current.equals("PENDING")&&Set.of("APPROVED","REJECTED").contains(next))&&!(current.equals("APPROVED")&&next.equals("REVOKED")))throw conflict("Invalid merchant transition");
-   db.update("update merchant_onboarding set status=?,review_reason=?,reviewed_by=?,reviewed_at=now() where id=?",next,why,j.getSubject(),id);return audit(t,j.getSubject(),"MERCHANT_"+next,id);
+   db.update("update merchant_onboarding set status=?,review_reason=?,reviewed_by=?,reviewed_at=now() where id=?",next,why,j.getSubject(),id);if("REVOKED".equals(next)){for(var pending:db.queryForList("update hosted_checkouts set status='REVIEW' where kind='FEE' and status='PENDING' returning id"))scope.audit(t,j.getSubject(),"CHECKOUT_REVIEW_ON_REVOCATION",(UUID)pending.get("id"));}return audit(t,j.getSubject(),"MERCHANT_"+next,id);
   });
  }
  @GetMapping("/t/{t}/subscription/periods") public Object periods(@AuthenticationPrincipal Jwt j,@PathVariable UUID t){
@@ -60,11 +60,13 @@ public class BillingControlsController {
  }
  @PostMapping("/platform/tenants/{t}/subscription/periods/{id}/allocate") public Object allocate(@AuthenticationPrincipal Jwt j,@PathVariable UUID t,@PathVariable UUID id,@RequestBody Map<String,String> body){
   return operator(t,j.getSubject(),()->{
-   exact(body,"receiptId");UUID receipt=Rules.uuid(body.get("receiptId"));var r=one("select plan_id,amount_minor,receipt_id,starts_on,ends_on from subscription_periods where id=?",id);
+   exact(body,"receiptId");UUID receipt=Rules.uuid(body.get("receiptId"));var r=one("select plan_id,amount_minor,receipt_id,starts_on,ends_on,grace_until from subscription_periods where id=?",id);
    if(receipt.equals(r.get("receipt_id")))return Map.of("id",id,"replayed",true);
    if(r.get("receipt_id")!=null)throw conflict("Period already allocated");
    var paid=one("select plan_id,amount,(paid_at at time zone 'Asia/Kolkata')::date paid_on from subscription_receipts where id=?",receipt);
    if(!r.get("plan_id").equals(paid.get("plan_id"))||((Number)r.get("amount_minor")).longValue()!=((Number)paid.get("amount")).longValue())throw conflict("Receipt does not match period");
+   LocalDate paidOn=LocalDate.parse(paid.get("paid_on").toString()),earliest=LocalDate.parse(r.get("starts_on").toString()).minusDays(7),latest=LocalDate.parse(r.get("grace_until").toString());
+   if(paidOn.isBefore(earliest)||paidOn.isAfter(latest))throw conflict("Receipt outside billing window");
    db.update("update subscription_periods set receipt_id=?,allocated_by=?,allocated_at=now() where id=?",receipt,j.getSubject(),id);return audit(t,j.getSubject(),"SUBSCRIPTION_RECEIPT_ALLOCATED",id);
   });
  }

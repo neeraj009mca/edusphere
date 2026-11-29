@@ -82,19 +82,19 @@ public class ExportController {
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
  private static List<Object> args(Dataset d,UUID t){return new ArrayList<>(Collections.nCopies(d.tenantArgs(),t));}
- @GetMapping("/catalog") public Object catalog(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant){
+ @GetMapping("/catalog") public ResponseEntity<?> catalog(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant){
   return scope.inTenant(tenant,j.getSubject(),true,()->{
    var catalog=new ArrayList<Map<String,Object>>();
-   DATASETS.forEach((key,d)->catalog.add(Map.of("resource",key,"columns",List.of(d.columns().split(",")),"rows",db.queryForObject("select count(*) from "+d.table()+" where "+d.filter(),Long.class,args(d,tenant).toArray()))));
+   DATASETS.forEach((key,d)->catalog.add(Map.of("resource",key,"columns",List.of(d.columns().split(",")))));
    scope.audit(tenant,j.getSubject(),"EXPORT_CATALOG_READ",tenant);
    return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of("tenant",tenant,"datasets",catalog,"scope","Tenant-scoped logical records; document bytes via authorized document downloads; payment URLs and object versions excluded. Not a point-in-time backup."));
   });
  }
- @GetMapping("/records/{resource}") public Object records(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@PathVariable String resource,@RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="0") long offset,@RequestParam(required=false) Long through){
+ @GetMapping("/records/{resource}") public ResponseEntity<?> records(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@PathVariable String resource,@RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="0") long offset,@RequestParam(required=false) Long through){
   return scope.inTenant(tenant,j.getSubject(),true,()->{
    Dataset d=DATASETS.get(resource);if(d==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Unknown export resource");
    boolean audit="audit-events".equals(resource);
-   if(limit<1||limit>1000||offset<0||offset>Long.MAX_VALUE-1001||(through!=null&&(!audit||through<0)))throw new IllegalArgumentException("Invalid export pagination");
+   if(limit<1||limit>1000||offset<0||offset>100000||(through!=null&&(!audit||through<0)))throw new IllegalArgumentException("Invalid export pagination");
    Long bound=through;
    if(audit){
     if(offset>0&&bound==null)throw new IllegalArgumentException("Audit continuation requires through");
