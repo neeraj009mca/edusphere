@@ -287,6 +287,13 @@ check(len(http(path(ta,'extended/period-attendance'),p))==1,'Guardian linked per
 check(len(http(path(ta,'portal'),p)['period_attendance'])==1,'Mobile portal period records')
 hw=add(ta,t,'homework',{'classId':ca,'title':'Practice','body':'Synthetic task','dueDate':'2026-12-03'})
 check(hw in {r['id'] for r in http(path(ta,'portal'),t)['homework']},'Teacher mobile portal lists assigned homework')
+other_hw=add(ta,a,'homework',{'classId':ca2,'title':'Other class','body':'Synthetic task','dueDate':'2026-12-03'})
+foreign_hw=add(tb,b,'homework',{'classId':cb,'title':'Other tenant','body':'Synthetic task','dueDate':'2026-12-03'})
+check({r['id'] for r in http(path(ta,'portal'),t)['homework']}=={hw},'Teacher mobile homework excludes unassigned and foreign classes')
+http(path(ta,'homework'),t,'POST',{'classId':ca2,'title':'Unauthorized','body':'Synthetic task','dueDate':'2026-12-03'},403)
+http(path(ta,'homework'),t,'POST',{'classId':cb,'title':'Unauthorized','body':'Synthetic task','dueDate':'2026-12-03'},403)
+http(path(tb,'portal'),t,expected=403)
+check(other_hw not in {r['id'] for r in http(path(ta,'portal'),st)['homework']} and foreign_hw not in {r['id'] for r in http(path(ta,'portal'),st)['homework']},'Student homework remains class and tenant scoped')
 check(hw in {r['id'] for r in http(path(ta,'portal'),st)['homework']},'Published homework remains visible to linked student')
 http(path(ta,'homework'),p,'POST',{'classId':ca,'title':'Unauthorized','body':'Synthetic task','dueDate':'2026-12-03'},403)
 sub={'homeworkId':hw,'studentId':x,'body':'Synthetic answer'}
