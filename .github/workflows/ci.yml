@@ -157,6 +157,8 @@ jobs:
           for (const name of Object.keys(p.devDependencies)) {
             if (matrix[name]) p.devDependencies[name] = matrix[name];
           }
+          p.devDependencies['@types/react'] = '~19.3.0';
+          p.devDependencies.typescript = '~6.0.3';
           console.log(JSON.stringify({dependencies:p.dependencies,devDependencies:p.devDependencies}));
           fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
           JS
