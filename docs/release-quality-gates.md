@@ -1,0 +1,7 @@
+# Reproducible client builds and local regression gate
+
+Committed npm lockfiles are authoritative. CI and sandbox builds use `npm ci`; Playwright and TypeScript are taken from locked dependencies. CI checks Expo compatibility, type-checks and bundles JavaScript for Android and iOS; this is not a signed native build or device acceptance.
+
+The dependency-audit job reports the complete locked npm graph and fails on high/critical advisories or an unavailable audit response. Do not bypass a failed audit. Candidate remediation run #89 upgraded Vite to 6.4.6 and aligned mobile packages to Expo 58.1.0 and its compatibility matrix. The candidate audit reported zero web advisories and zero high/critical mobile advisories. Three moderate mobile advisories involving Expo/fingerprint/minimatch remained; the audit suggested an incompatible SDK downgrade to 52.0.49. Do not force this downgrade. Review the full artifact and resolve/approve remaining moderate risks before commercial release.
+
+After live synthetic integration tests, the disposable loopback load gate issues 320 reads with 16 concurrent workers, including authorized and unauthorized tenant queries. It verifies exact synthetic student records and forbidden response status, and requires p95 at most 5 seconds. This is a deliberately conservative CI regression guard, not a production performance SLA, capacity certification, or external provider acceptance. CI uploads the measured evidence. Never run this test against production.

@@ -485,11 +485,14 @@ http(access+'/grants',t,'POST',grant_body,403)
 grantid=http(access+'/grants',a,'POST',grant_body)['id']
 http(access+'/grants',a,'POST',grant_body,409)
 check([r['id'] for r in http(path(tc,'directory/staff'),t)['rows']]==[staff_g],'Delegation limited to granted school')
+check(http(path(tc,'directory/capabilities'),t)==['staff'],'Teacher capabilities contain only granted directory')
+check(http(path(tc,'directory/capabilities'),a)==['students','staff'],'Administrator capabilities retained')
 check(not http(path(tc,'directory/staff?q=O-STAFF'),t)['rows'],'Other school staff excluded from search')
 http(path(tc,'directory/students'),t,expected=403)
 http(path(tc,'staff'),t,expected=403)
 http(path(tc,'staff'),t,'POST',{'schoolId':sc,'name':'Forbidden','employeeNo':'NO'},403)
 http(access+'/grants/'+grantid+'/revoke',a,'POST',{})
+check(not http(path(tc,'directory/capabilities'),t),'Revoked capability disappears')
 http(path(tc,'directory/staff'),t,expected=403)
 http(access+'/grants/'+grantid+'/revoke',a,'POST',{},409)
 grantid=http(access+'/grants',a,'POST',grant_body)['id']
@@ -541,17 +544,97 @@ check(not http(path(tb,'identity-invitations'),b),'Invitation data tenant isolat
 http(invite+'/'+iid+'/cancel',a,'POST',{})
 http(invite+'/'+iid+'/cancel',a,'POST',{},409)
 check(http(invite,a)[0]['state']=='CANCELLED','Invitation cancellation retained')
+# Reconciliation is operator-only and cannot cancel pending/provisioned invitations.
+iid2=http(invite,a,'POST',invitation)['id']
+resolve=root+'/platform/tenants/'+tc+'/identity-invitations/'+iid2+'/resolve'
+resolution={'outcome':'VERIFIED_NO_ACTIVE_PROVIDER_ACCOUNT','evidenceReference':'review-case-2'}
+http(resolve,a,'POST',resolution,403)
+http(resolve,op,'POST',resolution,409)
+if os.environ.get('EDU_SKIP_RLS')!='1':
+ sql=f"BEGIN; SELECT set_config('edu.tenant','{tc}',true); UPDATE identity_invitations SET state='REVIEW',reviewed_at=now(),reviewed_by='synthetic-ci' WHERE id='{iid2}'; COMMIT;"
+ subprocess.check_output(cmd[:-1]+[sql],text=True)
+ http(resolve,op,'POST',{**resolution,'outcome':'UNKNOWN'},400)
+ http(resolve,op,'POST',resolution)
+ http(resolve,op,'POST',resolution,409)
+ check(any(r['id']==iid2 and r['reconciliation_reference']=='review-case-2' and r['state']=='CANCELLED' for r in http(invite,a)),'Reviewed outcome retained without creating membership')
+ http(invite,a,'POST',invitation)
+else:
+ http(invite+'/'+iid2+'/cancel',a,'POST',{})
+
 # Deactivation permanently revokes delegated school grants.
 r2=http(access+'/roles',a,'POST',{'name':'Deactivation test','permission':'STAFF_DIRECTORY_READ'})['id']
 http(access+'/grants',a,'POST',{'roleId':r2,'schoolId':sc,'subject':subject(t)})
 http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'false'})
 http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'true'})
 http(path(tc,'directory/staff'),t,expected=403)
+# Advanced operations are exercised on a separate active tenant.
+td=tenant('Test Delta',a)
+sd=add(td,a,'schools',{'name':'Delta','code':'D'})
+cd=add(td,a,'classes',{'schoolId':sd,'name':'Class','academicYear':'2026-27'})
+d1=add(td,a,'students',student(sd,cd,'D01'));d2=add(td,a,'students',student(sd,cd,'D02'))
+ds=add(td,a,'staff',{'schoolId':sd,'name':'Synthetic Driver','employeeNo':'D01'})
+dr=add(td,a,'operations/transport-routes',{'schoolId':sd,'name':'Route D','routeCode':'D1'})
+dv=add(td,a,'operations/transport-vehicles',{'schoolId':sd,'routeId':dr,'registration':'DELTA-1','capacity':'2'})
+ds1=add(td,a,'extended/transport-stops',{'routeId':dr,'name':'Stop 1','sequenceNo':'1'})
+ds2=add(td,a,'extended/transport-stops',{'routeId':dr,'name':'Stop 2','sequenceNo':'2'})
+other_route=add(td,a,'operations/transport-routes',{'schoolId':sd,'name':'Other route','routeCode':'D2'})
+other_stop=add(td,a,'extended/transport-stops',{'routeId':other_route,'name':'Other stop','sequenceNo':'1'})
+advanced=path(td,'advanced-operations')
+http(advanced+'/driver-assignments',b,expected=403)
+http(advanced+'/driver-assignments',a,'POST',{'vehicleId':dv,'staffId':staff_g},404)
+driver=http(advanced+'/driver-assignments',a,'POST',{'vehicleId':dv,'staffId':ds})['id']
+http(advanced+'/driver-assignments',a,'POST',{'vehicleId':dv,'staffId':ds},409)
+http(advanced+'/driver-assignments/'+driver+'/release',a,'POST',{'reason':'Shift ended'})
+http(advanced+'/driver-assignments/'+driver+'/release',a,'POST',{'reason':'Replay'},409)
+check(http(advanced+'/driver-assignments',a)[0]['released_at'] is not None,'Driver release history retained')
+dt=add(td,a,'operations/transport-allocations',{'vehicleId':dv,'studentId':d1,'startedOn':'2026-11-28'})
+stop_path=advanced+'/transport-stop-assignments/'+dt
+http(stop_path,a,'PUT',{'pickupStopId':other_stop,'dropoffStopId':ds2},404)
+first_stop=http(stop_path,a,'PUT',{'pickupStopId':ds1,'dropoffStopId':ds2})['id']
+check(http(stop_path,a,'PUT',{'pickupStopId':ds2,'dropoffStopId':ds1})['id']==first_stop,'Stop assignment updates stable record')
+http(path(td,'operations/transport-allocations/'+dt+'/close'),a,'PUT',{'endedOn':'2026-11-29'})
+http(stop_path,a,'PUT',{'pickupStopId':ds1,'dropoffStopId':ds2},409)
+today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+droom=add(td,a,'operations/hostel-rooms',{'schoolId':sd,'building':'D','roomNo':'1','capacity':'1'})
+hold_body={'roomId':droom,'studentId':d1,'startsOn':str(today),'endsOn':str(today+timedelta(days=7))}
+hold_id=http(advanced+'/hostel-reservations',a,'POST',hold_body)['id']
+http(advanced+'/hostel-reservations',a,'POST',{**hold_body,'studentId':d2},409)
+http(path(td,'operations/hostel-allocations'),a,'POST',{'roomId':droom,'studentId':d2,'startedOn':str(today)},409)
+resident_id=add(td,a,'operations/hostel-allocations',{'roomId':droom,'studentId':d1,'startedOn':str(today)})
+check(http(advanced+'/hostel-reservations',a)[0]['state']=='FULFILLED','Reservation consumed by matching allocation')
+http(advanced+'/hostel-reservations/'+hold_id+'/cancel',a,'POST',{'reason':'Replay'},409)
+http(path(td,'operations/hostel-allocations/'+resident_id+'/close'),a,'PUT',{'endedOn':str(today)})
+next_hold=http(advanced+'/hostel-reservations',a,'POST',{**hold_body,'studentId':d2,'startsOn':str(today+timedelta(days=1))})['id']
+http(advanced+'/hostel-reservations/'+next_hold+'/cancel',a,'POST',{'reason':'No longer required'})
+dcopy=add(td,a,'library-copies',{'schoolId':sd,'title':'Synthetic copy','accessionNo':'D-LIB'})
+dloan=add(td,a,'library-loans',{'copyId':dcopy,'studentId':d1,'issuedOn':'2026-11-01','dueOn':'2026-11-05'})
+fine_body={'loanId':dloan,'dailyMinor':'100','reason':'Approved synthetic fine policy'}
+http(advanced+'/library-fines',a,'POST',fine_body,409)
+http(path(td,'library-loans/'+dloan+'/return'),a,'PUT',{'returnedOn':'2026-11-08'})
+fine=http(advanced+'/library-fines',a,'POST',fine_body)['id']
+http(advanced+'/library-fines',a,'POST',fine_body,409)
+check(http(advanced+'/library-fines',a)[0]['amount_minor']==300,'Fine uses actual overdue days')
+http(advanced+'/library-fines/'+fine+'/resolution',a,'PUT',{'status':'WAIVED','reference':'Approved waiver case'})
+http(advanced+'/library-fines/'+fine+'/resolution',a,'PUT',{'status':'PAID','reference':'Invalid replay'},409)
+sup=http(advanced+'/suppliers',a,'POST',{'schoolId':sd,'name':'Synthetic supplier','code':'D-SUP'})['id']
+ditem=add(td,a,'inventory',{'schoolId':sd,'name':'Paper','sku':'D-PAPER'})
+purchase={'supplierId':sup,'itemId':ditem,'reference':'D-PO-1','quantity':'12','unitMinor':'250'}
+http(advanced+'/purchase-orders',a,'POST',{**purchase,'itemId':item},404)
+po=http(advanced+'/purchase-orders',a,'POST',purchase)['id']
+decision=advanced+'/purchase-orders/'+po+'/decision'
+http(decision,a,'PUT',{'status':'RECEIVED','reason':'Invalid premature receipt'},409)
+http(decision,a,'PUT',{'status':'APPROVED','reason':'Synthetic approval'})
+http(decision,a,'PUT',{'status':'RECEIVED','reason':'Synthetic goods receipt'})
+http(decision,a,'PUT',{'status':'RECEIVED','reason':'Replay'},409)
+check(http(path(td,'inventory'),a)[0]['quantity']==12,'Purchase receiving updates inventory exactly once')
+check(http(advanced+'/purchase-orders',a)[0]['total_minor']==3000 and http(advanced+'/purchase-orders',a)[0]['movement_id'],'Purchase receipt links immutable stock movement')
+for resource in ['driver-assignments','transport-stop-assignments','hostel-reservations','library-fines','suppliers','purchase-orders']:
+ check(not http(path(tb,'advanced-operations/'+resource),b),'Advanced operation tenant isolated '+resource)
 # All logical tables are explicitly catalogued and tenant-filtered.
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==61,'Complete logical export dataset catalog')
+check(len(datasets)==67,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -563,8 +646,20 @@ http(export+'/students?limit=1001',a,expected=400);http(export+'/students?offset
 http(export+'/students?offset=100001',a,expected=400)
 http(export+'/unknown',a,expected=404)
 first_page=http(export+'/audit-events?limit=1',a)
-check(first_page['nextOffset']==1 and first_page['through'] is not None,'Audit export snapshot boundary supplied')
-second_page=http(export+'/audit-events?limit=1&offset=1&through='+str(first_page['through']),a)
+check(first_page['nextCursor'] and first_page['through'] is not None,'Audit export snapshot boundary supplied')
+second_page=http(export+'/audit-events?limit=1&'+urllib.parse.urlencode({'after':first_page['nextCursor'],'through':first_page['through']}),a)
 check(second_page['rows'][0]['id']!=first_page['rows'][0]['id'] and second_page['through']==first_page['through'],'Audit continuation excludes later export events')
 http(export+'/audit-events?offset=1',a,expected=400)
+http(export+'/audit-events?after='+first_page['nextCursor'],a,expected=400)
+http(export+'/staff?after='+first_page['nextCursor'],a,expected=400)
+http(export+'/staff?after=bad',a,expected=400)
+# Traverse every allowlisted dataset at least once; test composite and UUID keysets.
+for resource in datasets:
+ page=http(export+'/'+resource+'?limit=1',a)
+ if page['nextCursor']:
+  query={'limit':1,'after':page['nextCursor']}
+  if page['through'] is not None:query['through']=page['through']
+  follow=http(export+'/'+resource+'?'+urllib.parse.urlencode(query),a)
+  check(follow['rows'] and follow['rows'][0]!=page['rows'][0],'Keyset continuation '+resource)
+
 print(f'Integration suite: {passed} assertions passed')

@@ -76,8 +76,14 @@ public class ExportController {
   add(out,new Dataset("school_access_grants","tenant_id,id,role_id,school_id,subject,created_by,created_at,revoked_at,revoked_by","id","tenant_id=?",1));
   add(out,new Dataset("merchant_onboarding","tenant_id,id,provider,account_reference,evidence_reference,status,requested_by,requested_at,reviewed_by,review_reason,reviewed_at","id","tenant_id=?",1));
   add(out,new Dataset("subscription_periods","tenant_id,id,plan_id,starts_on,ends_on,grace_until,amount_minor,reference,receipt_id,allocated_by,allocated_at,created_by,created_at","id","tenant_id=?",1));
-  add(out,new Dataset("identity_invitations","tenant_id,id,email,role,evidence_ref,state,requested_by,requested_at,reviewed_by,reviewed_at,provider_subject","id","tenant_id=?",1));
+  add(out,new Dataset("identity_invitations","tenant_id,id,email,role,evidence_ref,state,requested_by,requested_at,reviewed_by,reviewed_at,provider_subject,reconciliation_reference","id","tenant_id=?",1));
   add(out,new Dataset("notification_deliveries","tenant_id,id,notification_id,subject,channel,state,attempts,next_attempt,claimed_at,finished_at,provider_reference,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("driver_assignments","tenant_id,id,school_id,vehicle_id,staff_id,assigned_by,assigned_at,released_at,released_by,release_reason","id","tenant_id=?",1));
+  add(out,new Dataset("transport_stop_assignments","tenant_id,id,allocation_id,pickup_stop_id,dropoff_stop_id,actor,updated_at","id","tenant_id=?",1));
+  add(out,new Dataset("hostel_reservations","tenant_id,id,school_id,room_id,student_id,starts_on,ends_on,state,actor,created_at,changed_at,changed_by,change_reason","id","tenant_id=?",1));
+  add(out,new Dataset("library_fines","tenant_id,id,loan_id,overdue_days,daily_minor,amount_minor,status,reason,actor,created_at,resolution_reference,resolved_by,resolved_at","id","tenant_id=?",1));
+  add(out,new Dataset("suppliers","tenant_id,id,school_id,name,code,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("purchase_orders","tenant_id,id,school_id,supplier_id,item_id,reference,quantity,unit_minor,total_minor,status,actor,created_at,changed_by,changed_at,change_reason,movement_id","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
@@ -90,23 +96,48 @@ public class ExportController {
    return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of("tenant",tenant,"datasets",catalog,"scope","Tenant-scoped logical records; document bytes via authorized document downloads; payment URLs and object versions excluded. Not a point-in-time backup."));
   });
  }
- @GetMapping("/records/{resource}") public ResponseEntity<?> records(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@PathVariable String resource,@RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="0") long offset,@RequestParam(required=false) Long through){
+ private static String encode(String value){return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+ private static String decode(String value){return new String(Base64.getUrlDecoder().decode(value),java.nio.charset.StandardCharsets.UTF_8);}
+ private static String cursor(UUID tenant,String resource,Long through,Dataset d,Map<String,Object> row){
+  var values=new ArrayList<String>();values.add(tenant.toString());values.add(resource);values.add(through==null?"":through.toString());
+  for(String key:d.order().split(","))values.add(Objects.requireNonNull(row.get(key)).toString());
+  return String.join(".",values.stream().map(ExportController::encode).toList());
+ }
+ private static Object typed(String resource,String column,String value){
+  return switch(column){
+   case "subject","channel" -> {if(value.length()>255||value.indexOf(0)>=0)throw new IllegalArgumentException("Invalid cursor");yield value;}
+   case "day" -> java.time.LocalDate.parse(value);
+   case "id" -> "audit-events".equals(resource)?Long.valueOf(value):UUID.fromString(value);
+   default -> UUID.fromString(value);
+  };
+ }
+ @GetMapping("/records/{resource}") public ResponseEntity<?> records(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@PathVariable String resource,
+  @RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="0") long offset,@RequestParam(required=false) Long through,@RequestParam(required=false) String after){
   return scope.inTenant(tenant,j.getSubject(),true,()->{
    Dataset d=DATASETS.get(resource);if(d==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Unknown export resource");
    boolean audit="audit-events".equals(resource);
-   if(limit<1||limit>1000||offset<0||offset>100000||(through!=null&&(!audit||through<0)))throw new IllegalArgumentException("Invalid export pagination");
+   if(limit<1||limit>1000||offset!=0||(through!=null&&(!audit||through<0))||(after!=null&&(after.isBlank()||after.length()>4096)))throw new IllegalArgumentException("Invalid export pagination");
    Long bound=through;
    if(audit){
-    if(offset>0&&bound==null)throw new IllegalArgumentException("Audit continuation requires through");
+    if(after!=null&&bound==null)throw new IllegalArgumentException("Audit continuation requires through");
     long latest=db.queryForObject("select coalesce(max(id),0) from audit_events where tenant_id=?",Long.class,tenant);
     if(bound==null)bound=latest;else if(bound>latest)throw new IllegalArgumentException("Invalid audit boundary");
    }
-   var parameters=args(d,tenant);String filter=d.filter();
+   var parameters=args(d,tenant);String filter=d.filter();String[] keys=d.order().split(",");
    if(audit){filter+=" and id<=?";parameters.add(bound);}
-   parameters.add(limit+1);parameters.add(offset);
-   var rows=db.queryForList("select "+d.columns()+" from "+d.table()+" where "+filter+" order by "+d.order()+" limit ? offset ?",parameters.toArray());
-   boolean more=rows.size()>limit;Map<String,Object> result=new LinkedHashMap<>();
-   result.put("tenant",tenant);result.put("resource",resource);result.put("rows",more?rows.subList(0,limit):rows);result.put("nextOffset",more?offset+limit:null);result.put("through",bound);
+   if(after!=null){
+    try{
+     String[] parts=after.split("\\.",-1);
+     if(parts.length!=keys.length+3||!tenant.toString().equals(decode(parts[0]))||!resource.equals(decode(parts[1]))||!Objects.toString(bound,"").equals(decode(parts[2])))throw new IllegalArgumentException("Cursor mismatch");
+     for(int i=0;i<keys.length;i++)parameters.add(typed(resource,keys[i],decode(parts[i+3])));
+    }catch(RuntimeException e){throw new IllegalArgumentException("Invalid export cursor");}
+    filter+=" and ("+d.order()+") > ("+String.join(",",Collections.nCopies(keys.length,"?"))+")";
+   }
+   parameters.add(limit+1);
+   var rows=db.queryForList("select "+d.columns()+" from "+d.table()+" where "+filter+" order by "+d.order()+" limit ?",parameters.toArray());
+   boolean more=rows.size()>limit;var page=more?rows.subList(0,limit):rows;
+   Map<String,Object> result=new LinkedHashMap<>();
+   result.put("tenant",tenant);result.put("resource",resource);result.put("rows",page);result.put("nextCursor",more?cursor(tenant,resource,bound,d,page.getLast()):null);result.put("through",bound);
    scope.audit(tenant,j.getSubject(),"EXPORT_RECORDS_"+d.table().toUpperCase(Locale.ROOT),tenant);
    return ResponseEntity.ok().header("Cache-Control","no-store").body(result);
   });

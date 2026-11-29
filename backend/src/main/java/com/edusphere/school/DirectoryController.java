@@ -14,7 +14,20 @@ public class DirectoryController {
  private final JdbcTemplate db;
  private final TenantService scope;
  public DirectoryController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
- @GetMapping("/{resource}") public Object search(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID tenant,@PathVariable String resource,
+ @GetMapping("/capabilities") public ResponseEntity<?> capabilities(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID tenant){
+  return scope.inTenant(tenant,jwt.getSubject(),false,()->{
+   String role=scope.role(tenant,jwt.getSubject());
+   List<String> resources=new ArrayList<>();
+   if("ADMIN".equals(role)){resources.add("students");resources.add("staff");}
+   else if("TEACHER".equals(role)){
+    var permissions=db.queryForList("select distinct r.permission from school_access_grants g join school_access_roles r on r.tenant_id=g.tenant_id and r.id=g.role_id where g.subject=? and g.revoked_at is null and r.active",String.class,jwt.getSubject());
+    if(permissions.contains("STUDENT_DIRECTORY_READ"))resources.add("students");
+    if(permissions.contains("STAFF_DIRECTORY_READ"))resources.add("staff");
+   }
+   return ResponseEntity.ok().header("Cache-Control","no-store").body(resources);
+  });
+ }
+ @GetMapping("/{resource}") public ResponseEntity<?> search(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID tenant,@PathVariable String resource,
   @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="25") int limit,@RequestParam(defaultValue="0") int offset){
   return scope.inTenant(tenant,jwt.getSubject(),false,()->{
    if(limit<1||limit>100||offset<0||offset>10000||q.length()>100)throw new IllegalArgumentException("Invalid pagination or query");

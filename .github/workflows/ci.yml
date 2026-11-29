@@ -21,15 +21,23 @@ jobs:
       - run: docker compose up -d --build
       - run: python3 tests/smoke.py
         timeout-minutes: 12
+      - name: Concurrent tenant isolation and latency gate (disposable stack)
+        run: EDU_DISPOSABLE_LOAD_TEST=1 python3 tests/load_gate.py
+        timeout-minutes: 5
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: concurrent-load-evidence
+          path: load-gate.json
+          if-no-files-found: ignore
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Build web and run authenticated browser checks
         working-directory: apps/web
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
-          npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps chromium
           npm run dev > /tmp/edusphere-vite.log 2>&1 &
           for i in {1..30}; do curl -fsS http://localhost:5173 >/dev/null && break; sleep 1; done
@@ -66,13 +74,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund && npm run build
+      - run: npm ci --no-audit --no-fund && npm run build
         working-directory: apps/web
-      - run: npm install --no-audit --no-fund && npx expo install --check && npm run typecheck
+      - run: npm ci --no-audit --no-fund && npx expo install --check && npm run typecheck
         working-directory: apps/mobile
+      - name: Bundle Android and iOS JavaScript with locked mobile dependencies
+        working-directory: apps/mobile
+        run: |
+          npx expo export --platform android --output-dir /tmp/edusphere-android-export
+          npx expo export --platform ios --output-dir /tmp/edusphere-ios-export
       - run: |
-          npm install --global typescript@5.8.3
-          ./scripts/check-local.sh
+          PATH="$(pwd)/apps/web/node_modules/.bin:$PATH" ./scripts/check-local.sh
       - uses: actions/upload-artifact@v4
         with:
           name: web-build
@@ -89,3 +101,33 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
       - run: bash -n ../../scripts/deploy-sandbox.sh
+
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit locked production and development dependency graph
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          set +e
+          npm audit --json --audit-level=high > audit.json
+          status=$?
+          set -e
+          node -e 'const a=require("./audit.json"); if (!a.metadata || a.error) process.exit(1); console.log(JSON.stringify(a.metadata.vulnerabilities))'
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ matrix.app }}
+          path: apps/${{ matrix.app }}/audit.json
+          if-no-files-found: error
+
