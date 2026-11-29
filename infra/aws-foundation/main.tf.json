@@ -1,0 +1,381 @@
+{
+  "terraform": {
+    "required_version": ">= 1.6.0",
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 6.0"
+      }
+    }
+  },
+  "provider": {
+    "aws": {
+      "region": "${var.region}",
+      "default_tags": {
+        "tags": {
+          "Project": "EduSphere",
+          "Environment": "${var.name}"
+        }
+      }
+    }
+  },
+  "variable": {
+    "region": {
+      "type": "string",
+      "default": "ap-south-1"
+    },
+    "name": {
+      "type": "string",
+      "description": "Unique lowercase deployment name (max 24 chars).",
+      "validation": {
+        "condition": "${can(regex(\"^[a-z][a-z0-9-]{2,23}$\", var.name))}",
+        "error_message": "Use 3\u201324 lowercase letters, digits or hyphens."
+      }
+    },
+    "web_origin": {
+      "type": "string",
+      "description": "HTTPS web origin, without trailing slash.",
+      "validation": {
+        "condition": "${can(regex(\"^https://[A-Za-z0-9.-]+$\", var.web_origin))}",
+        "error_message": "Enter HTTPS origin without trailing slash."
+      }
+    },
+    "api_resource_identifier": {
+      "type": "string",
+      "description": "HTTPS resource identifier for API scope.",
+      "validation": {
+        "condition": "${can(regex(\"^https://[A-Za-z0-9.-]+$\", var.api_resource_identifier))}",
+        "error_message": "Enter HTTPS API origin."
+      }
+    },
+    "cognito_domain_prefix": {
+      "type": "string",
+      "description": "Globally available Cognito domain prefix."
+    },
+    "db_instance_class": {
+      "type": "string",
+      "default": "db.t4g.medium"
+    }
+  },
+  "data": {
+    "aws_availability_zones": {
+      "available": {
+        "state": "available"
+      }
+    },
+    "aws_caller_identity": {
+      "current": {}
+    }
+  },
+  "resource": {
+    "aws_vpc": {
+      "main": {
+        "cidr_block": "10.42.0.0/16",
+        "enable_dns_support": true,
+        "enable_dns_hostnames": true,
+        "tags": {
+          "Name": "${var.name}-vpc"
+        }
+      }
+    },
+    "aws_subnet": {
+      "private": {
+        "count": 2,
+        "vpc_id": "${aws_vpc.main.id}",
+        "cidr_block": "${cidrsubnet(aws_vpc.main.cidr_block, 8, count.index)}",
+        "availability_zone": "${data.aws_availability_zones.available.names[count.index]}",
+        "map_public_ip_on_launch": false,
+        "tags": {
+          "Name": "${var.name}-private-${count.index+1}"
+        }
+      }
+    },
+    "aws_security_group": {
+      "application": {
+        "name": "${var.name}-application",
+        "description": "Reserved for application workloads",
+        "vpc_id": "${aws_vpc.main.id}"
+      },
+      "database": {
+        "name": "${var.name}-database",
+        "description": "Database access only from application group",
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_vpc_security_group_ingress_rule": {
+      "db": {
+        "security_group_id": "${aws_security_group.database.id}",
+        "referenced_security_group_id": "${aws_security_group.application.id}",
+        "ip_protocol": "tcp",
+        "from_port": 5432,
+        "to_port": 5432
+      }
+    },
+    "aws_vpc_security_group_egress_rule": {
+      "db": {
+        "security_group_id": "${aws_security_group.application.id}",
+        "referenced_security_group_id": "${aws_security_group.database.id}",
+        "ip_protocol": "tcp",
+        "from_port": 5432,
+        "to_port": 5432
+      }
+    },
+    "aws_db_subnet_group": {
+      "main": {
+        "name": "${var.name}-db",
+        "subnet_ids": "${aws_subnet.private[*].id}"
+      }
+    },
+    "aws_db_instance": {
+      "main": {
+        "identifier": "${var.name}-db",
+        "engine": "postgres",
+        "engine_version": "17",
+        "instance_class": "${var.db_instance_class}",
+        "allocated_storage": 30,
+        "max_allocated_storage": 100,
+        "storage_type": "gp3",
+        "storage_encrypted": true,
+        "db_name": "edusphere",
+        "username": "edu_bootstrap",
+        "manage_master_user_password": true,
+        "db_subnet_group_name": "${aws_db_subnet_group.main.name}",
+        "vpc_security_group_ids": [
+          "${aws_security_group.database.id}"
+        ],
+        "publicly_accessible": false,
+        "multi_az": true,
+        "backup_retention_period": 14,
+        "deletion_protection": true,
+        "skip_final_snapshot": false,
+        "final_snapshot_identifier": "${var.name}-final",
+        "auto_minor_version_upgrade": true,
+        "copy_tags_to_snapshot": true,
+        "enabled_cloudwatch_logs_exports": [
+          "postgresql",
+          "upgrade"
+        ]
+      }
+    },
+    "aws_s3_bucket": {
+      "documents": {
+        "bucket": "${var.name}-${data.aws_caller_identity.current.account_id}-${var.region}-docs",
+        "force_destroy": false
+      }
+    },
+    "aws_s3_bucket_public_access_block": {
+      "documents": {
+        "bucket": "${aws_s3_bucket.documents.id}",
+        "block_public_acls": true,
+        "block_public_policy": true,
+        "ignore_public_acls": true,
+        "restrict_public_buckets": true
+      }
+    },
+    "aws_s3_bucket_versioning": {
+      "documents": {
+        "bucket": "${aws_s3_bucket.documents.id}",
+        "versioning_configuration": {
+          "status": "Enabled"
+        }
+      }
+    },
+    "aws_s3_bucket_server_side_encryption_configuration": {
+      "documents": {
+        "bucket": "${aws_s3_bucket.documents.id}",
+        "rule": {
+          "apply_server_side_encryption_by_default": {
+            "sse_algorithm": "aws:kms"
+          },
+          "bucket_key_enabled": true
+        }
+      }
+    },
+    "aws_s3_bucket_ownership_controls": {
+      "documents": {
+        "bucket": "${aws_s3_bucket.documents.id}",
+        "rule": {
+          "object_ownership": "BucketOwnerEnforced"
+        }
+      }
+    },
+    "aws_s3_bucket_policy": {
+      "documents": {
+        "bucket": "${aws_s3_bucket.documents.id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Sid=\"DenyInsecureTransport\",Effect=\"Deny\",Principal=\"*\",Action=\"s3:*\",Resource=[aws_s3_bucket.documents.arn,\"${aws_s3_bucket.documents.arn}/*\"],Condition={Bool={\"aws:SecureTransport\"=\"false\"}}}]})}",
+        "depends_on": [
+          "aws_s3_bucket_public_access_block.documents"
+        ]
+      }
+    },
+    "aws_ecr_repository": {
+      "api": {
+        "name": "${var.name}/api",
+        "image_tag_mutability": "IMMUTABLE",
+        "image_scanning_configuration": {
+          "scan_on_push": true
+        },
+        "encryption_configuration": {
+          "encryption_type": "AES256"
+        }
+      }
+    },
+    "aws_cognito_user_pool": {
+      "main": {
+        "name": "${var.name}-users",
+        "username_attributes": [
+          "email"
+        ],
+        "auto_verified_attributes": [
+          "email"
+        ],
+        "mfa_configuration": "ON",
+        "software_token_mfa_configuration": {
+          "enabled": true
+        },
+        "admin_create_user_config": {
+          "allow_admin_create_user_only": true
+        },
+        "account_recovery_setting": {
+          "recovery_mechanism": {
+            "name": "verified_email",
+            "priority": 1
+          }
+        },
+        "password_policy": {
+          "minimum_length": 12,
+          "require_lowercase": true,
+          "require_uppercase": true,
+          "require_numbers": true,
+          "require_symbols": true,
+          "temporary_password_validity_days": 3
+        },
+        "deletion_protection": "ACTIVE",
+        "user_pool_tier": "ESSENTIALS"
+      }
+    },
+    "aws_cognito_user_pool_domain": {
+      "main": {
+        "domain": "${var.cognito_domain_prefix}",
+        "user_pool_id": "${aws_cognito_user_pool.main.id}"
+      }
+    },
+    "aws_cognito_resource_server": {
+      "api": {
+        "identifier": "${var.api_resource_identifier}",
+        "name": "EduSphere API",
+        "user_pool_id": "${aws_cognito_user_pool.main.id}",
+        "scope": {
+          "scope_name": "access",
+          "scope_description": "Access EduSphere tenant API"
+        }
+      }
+    },
+    "aws_cognito_user_pool_client": {
+      "web": {
+        "name": "${var.name}-web",
+        "user_pool_id": "${aws_cognito_user_pool.main.id}",
+        "generate_secret": false,
+        "allowed_oauth_flows_user_pool_client": true,
+        "allowed_oauth_flows": [
+          "code"
+        ],
+        "allowed_oauth_scopes": [
+          "openid",
+          "profile",
+          "${aws_cognito_resource_server.api.identifier}/access"
+        ],
+        "callback_urls": [
+          "${var.web_origin}/"
+        ],
+        "logout_urls": [
+          "${var.web_origin}/"
+        ],
+        "supported_identity_providers": [
+          "COGNITO"
+        ],
+        "prevent_user_existence_errors": "ENABLED",
+        "enable_token_revocation": true,
+        "access_token_validity": 15,
+        "id_token_validity": 15,
+        "refresh_token_validity": 1,
+        "token_validity_units": {
+          "access_token": "minutes",
+          "id_token": "minutes",
+          "refresh_token": "days"
+        }
+      },
+      "mobile": {
+        "name": "${var.name}-mobile",
+        "user_pool_id": "${aws_cognito_user_pool.main.id}",
+        "generate_secret": false,
+        "allowed_oauth_flows_user_pool_client": true,
+        "allowed_oauth_flows": [
+          "code"
+        ],
+        "allowed_oauth_scopes": [
+          "openid",
+          "profile",
+          "${aws_cognito_resource_server.api.identifier}/access"
+        ],
+        "callback_urls": [
+          "edusphere://oauthredirect"
+        ],
+        "logout_urls": [
+          "edusphere://oauthredirect"
+        ],
+        "supported_identity_providers": [
+          "COGNITO"
+        ],
+        "prevent_user_existence_errors": "ENABLED",
+        "enable_token_revocation": true,
+        "access_token_validity": 15,
+        "id_token_validity": 15,
+        "refresh_token_validity": 1,
+        "token_validity_units": {
+          "access_token": "minutes",
+          "id_token": "minutes",
+          "refresh_token": "days"
+        }
+      }
+    }
+  },
+  "output": {
+    "vpc_id": {
+      "value": "${aws_vpc.main.id}"
+    },
+    "private_subnets": {
+      "value": "${aws_subnet.private[*].id}"
+    },
+    "application_security_group": {
+      "value": "${aws_security_group.application.id}"
+    },
+    "database_endpoint": {
+      "value": "${aws_db_instance.main.address}"
+    },
+    "database_master_secret_arn": {
+      "value": "${aws_db_instance.main.master_user_secret[0].secret_arn}"
+    },
+    "document_bucket": {
+      "value": "${aws_s3_bucket.documents.id}"
+    },
+    "ecr_repository": {
+      "value": "${aws_ecr_repository.api.repository_url}"
+    },
+    "oidc_issuer": {
+      "value": "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.main.id}"
+    },
+    "web_client_id": {
+      "value": "${aws_cognito_user_pool_client.web.id}"
+    },
+    "mobile_client_id": {
+      "value": "${aws_cognito_user_pool_client.mobile.id}"
+    },
+    "cognito_scope": {
+      "value": "${aws_cognito_resource_server.api.identifier}/access"
+    },
+    "login_base_url": {
+      "value": "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.region}.amazoncognito.com"
+    }
+  }
+}

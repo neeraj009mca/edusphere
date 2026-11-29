@@ -1,0 +1,332 @@
+Java domain: 66 checks passed
+Operations domain: 26 checks passed
+Completion domain: 41 checks passed
+ReleaseChecks: 33 passed
+TokenChecks: 18 passed
+ReportChecks: 9 passed
+Java syntax parsed: 23 files (not dependency/type checked)
+TAP version 13
+# Subtest: tenant path
+ok 1 - tenant path
+  ---
+  duration_ms: 1.217339
+  type: 'test'
+  ...
+# Subtest: nested path
+ok 2 - nested path
+  ---
+  duration_ms: 0.331171
+  type: 'test'
+  ...
+# Subtest: reject traversal
+ok 3 - reject traversal
+  ---
+  duration_ms: 0.250078
+  type: 'test'
+  ...
+# Subtest: reject invalid tenant
+ok 4 - reject invalid tenant
+  ---
+  duration_ms: 0.107843
+  type: 'test'
+  ...
+# Subtest: reject query injection
+ok 5 - reject query injection
+  ---
+  duration_ms: 0.230298
+  type: 'test'
+  ...
+# Subtest: exact decimal
+ok 6 - exact decimal
+  ---
+  duration_ms: 0.166772
+  type: 'test'
+  ...
+# Subtest: decimal padding
+ok 7 - decimal padding
+  ---
+  duration_ms: 0.16548
+  type: 'test'
+  ...
+# Subtest: whole rupees
+ok 8 - whole rupees
+  ---
+  duration_ms: 0.141584
+  type: 'test'
+  ...
+# Subtest: reject amount "0"
+ok 9 - reject amount "0"
+  ---
+  duration_ms: 0.256738
+  type: 'test'
+  ...
+# Subtest: reject amount "-1"
+ok 10 - reject amount "-1"
+  ---
+  duration_ms: 0.321365
+  type: 'test'
+  ...
+# Subtest: reject amount "1.123"
+ok 11 - reject amount "1.123"
+  ---
+  duration_ms: 0.143887
+  type: 'test'
+  ...
+# Subtest: reject amount "1e3"
+ok 12 - reject amount "1e3"
+  ---
+  duration_ms: 0.056085
+  type: 'test'
+  ...
+# Subtest: reject amount " "
+ok 13 - reject amount " "
+  ---
+  duration_ms: 0.040652
+  type: 'test'
+  ...
+# Subtest: reject amount "1000000000"
+ok 14 - reject amount "1000000000"
+  ---
+  duration_ms: 0.042995
+  type: 'test'
+  ...
+# Subtest: reject amount "1,000"
+ok 15 - reject amount "1,000"
+  ---
+  duration_ms: 0.035413
+  type: 'test'
+  ...
+# Subtest: rupees format
+ok 16 - rupees format
+  ---
+  duration_ms: 15.975622
+  type: 'test'
+  ...
+# Subtest: reject unsafe amount
+ok 17 - reject unsafe amount
+  ---
+  duration_ms: 0.122125
+  type: 'test'
+  ...
+# Subtest: display currency
+ok 18 - display currency
+  ---
+  duration_ms: 0.195315
+  type: 'test'
+  ...
+# Subtest: display null
+ok 19 - display null
+  ---
+  duration_ms: 0.062154
+  type: 'test'
+  ...
+# Subtest: client sends bearer and JSON
+ok 20 - client sends bearer and JSON
+  ---
+  duration_ms: 16.686867
+  type: 'test'
+  ...
+# Subtest: client propagates safe API errors
+ok 21 - client propagates safe API errors
+  ---
+  duration_ms: 0.556731
+  type: 'test'
+  ...
+# Subtest: case insensitive filter
+ok 22 - case insensitive filter
+  ---
+  duration_ms: 0.168896
+  type: 'test'
+  ...
+# Subtest: numeric ascending sort
+ok 23 - numeric ascending sort
+  ---
+  duration_ms: 0.109535
+  type: 'test'
+  ...
+# Subtest: descending sort
+ok 24 - descending sort
+  ---
+  duration_ms: 0.078028
+  type: 'test'
+  ...
+# Subtest: sort does not mutate source
+ok 25 - sort does not mutate source
+  ---
+  duration_ms: 0.153312
+  type: 'test'
+  ...
+# Subtest: no matching filter
+ok 26 - no matching filter
+  ---
+  duration_ms: 0.095334
+  type: 'test'
+  ...
+# Subtest: page clamps high
+ok 27 - page clamps high
+  ---
+  duration_ms: 0.135174
+  type: 'test'
+  ...
+# Subtest: page clamps low
+ok 28 - page clamps low
+  ---
+  duration_ms: 0.069125
+  type: 'test'
+  ...
+# Subtest: empty page
+ok 29 - empty page
+  ---
+  duration_ms: 0.229737
+  type: 'test'
+  ...
+# Subtest: reject invalid page size
+ok 30 - reject invalid page size
+  ---
+  duration_ms: 0.091608
+  type: 'test'
+  ...
+# Subtest: attendance calculation
+ok 31 - attendance calculation
+  ---
+  duration_ms: 0.081874
+  type: 'test'
+  ...
+# Subtest: attendance no data
+ok 32 - attendance no data
+  ---
+  duration_ms: 0.082435
+  type: 'test'
+  ...
+# Subtest: attendance impossible values
+ok 33 - attendance impossible values
+  ---
+  duration_ms: 0.061373
+  type: 'test'
+  ...
+# Subtest: attendance invalid integer
+ok 34 - attendance invalid integer
+  ---
+  duration_ms: 0.049304
+  type: 'test'
+  ...
+# Subtest: collected currency
+ok 35 - collected currency
+  ---
+  duration_ms: 0.155435
+  type: 'test'
+  ...
+# Subtest: CSV quotes and commas
+ok 36 - CSV quotes and commas
+  ---
+  duration_ms: 0.212311
+  type: 'test'
+  ...
+# Subtest: CSV neutralizes formula
+ok 37 - CSV neutralizes formula
+  ---
+  duration_ms: 0.080031
+  type: 'test'
+  ...
+# Subtest: CSV neutralizes tab and plus
+ok 38 - CSV neutralizes tab and plus
+  ---
+  duration_ms: 0.070106
+  type: 'test'
+  ...
+# Subtest: CSV includes later columns
+ok 39 - CSV includes later columns
+  ---
+  duration_ms: 0.115254
+  type: 'test'
+  ...
+# Subtest: payroll currency
+ok 40 - payroll currency
+  ---
+  duration_ms: 0.173612
+  type: 'test'
+  ...
+# Subtest: managed mobile logout uses exact registered callback
+ok 41 - managed mobile logout uses exact registered callback
+  ---
+  duration_ms: 0.354065
+  type: 'test'
+  ...
+# Subtest: managed web logout retains HTTPS return
+ok 42 - managed web logout retains HTTPS return
+  ---
+  duration_ms: 0.173973
+  type: 'test'
+  ...
+# Subtest: reject logout endpoint http://example.com/logout
+ok 43 - reject logout endpoint http://example.com/logout
+  ---
+  duration_ms: 0.150167
+  type: 'test'
+  ...
+# Subtest: reject logout endpoint https://example.com/login
+ok 44 - reject logout endpoint https://example.com/login
+  ---
+  duration_ms: 0.357851
+  type: 'test'
+  ...
+# Subtest: reject logout endpoint https://u:p@example.com/logout
+ok 45 - reject logout endpoint https://u:p@example.com/logout
+  ---
+  duration_ms: 0.079059
+  type: 'test'
+  ...
+# Subtest: reject logout endpoint https://example.com/logout?client_id=x
+ok 46 - reject logout endpoint https://example.com/logout?client_id=x
+  ---
+  duration_ms: 0.068333
+  type: 'test'
+  ...
+# Subtest: reject logout endpoint https://example.com/logout\#bad
+ok 47 - reject logout endpoint https://example.com/logout\#bad
+  ---
+  duration_ms: 0.054793
+  type: 'test'
+  ...
+# Subtest: reject logout callback http://school.example/
+ok 48 - reject logout callback http://school.example/
+  ---
+  duration_ms: 0.133011
+  type: 'test'
+  ...
+# Subtest: reject logout callback edusphere://other
+ok 49 - reject logout callback edusphere://other
+  ---
+  duration_ms: 0.076836
+  type: 'test'
+  ...
+# Subtest: reject logout callback javascript:alert(1)
+ok 50 - reject logout callback javascript:alert(1)
+  ---
+  duration_ms: 0.051338
+  type: 'test'
+  ...
+# Subtest: reject logout callback https://school.example/?next=bad
+ok 51 - reject logout callback https://school.example/?next=bad
+  ---
+  duration_ms: 0.054893
+  type: 'test'
+  ...
+# Subtest: reject empty logout client
+ok 52 - reject empty logout client
+  ---
+  duration_ms: 0.081613
+  type: 'test'
+  ...
+1..52
+# tests 52
+# suites 0
+# pass 52
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 113.786974
+Static checks passed: JSON/XML parse, 46 RLS table declarations, restricted role, transaction scope, parameterized resource whitelist and portal predicates (not runtime proof)
+Release control declarations and Docker artifact naming checked (static only)
+AWS foundation JSON parsed; 6 static safety assertions passed (not Terraform validation)

@@ -1,0 +1,22 @@
+# Outstanding commercial release backlog
+
+Status: OPEN unless otherwise stated. Source code is an engineering baseline. No GitHub issues have been created remotely. The entries below are intended for individual PRs and traceable acceptance evidence.
+
+| ID | Scope | Acceptance gate |
+|---|---|---|
+| ES-001 | Build and local launch | Java 25 Maven verify, fresh Flyway migrations, two-tenant API tests, web build and authenticated browser tests all green; no unreviewed migration repair. |
+| ES-002 | Managed identity | Cognito invitation, recovery, MFA and subject mapping; test browser logout, native logout and sign-in on both devices; access-token expiry/revocation limitations documented. |
+| ES-003 | Custom authorization | Roles and permission scopes per school/branch, no privilege escalation or cross-tenant access; negative tests for every action and resource scope. |
+| ES-004 | Payment onboarding | Per-tenant merchant configuration and verified ownership, sandbox checkout, signatures, duplicate and out-of-order events, reconciliation and provider refunds. |
+| ES-005 | Recurring SaaS billing | Authorized mandates, renewal/expiry/grace transitions, tax invoices, failure recovery, idempotent events and sandbox verification. |
+| ES-006 | Document storage | S3 quarantine, scanning, private release and access controls, tenant-specific object paths, retention, scanner-failure tests and signed access expiry. |
+| ES-007 | Messaging | Email, SMS and push adapters, consent/preferences, durable queue, retries, delivery status, opt-out and provider tests. |
+| ES-008 | Academics | Admissions, transfers and historical enrollment, grading rules, closure checks and authorized corrections; published accessible report cards and mobile downloads. |
+| ES-009 | HR and operations | Leave, legally reviewed payroll, accessible payslips, driver/stop allocation, hostel reservations and billing, suppliers and purchasing, library fines/renewals/reservations. |
+| ES-010 | Privacy | Complete scoped export, retention/holds, approved erasure, backup lifecycle and legal review; no automated destruction of required records. |
+| ES-011 | Web and mobile | Server-side filtering and pagination, accessibility, complete role-appropriate screens and native builds, real-device tests and store submission. |
+| ES-012 | AWS deployment | Complete IaC with remote state, CI OIDC, ECS, ALB, HTTPS, web CDN, migrations, scanner, secrets, logs/metrics, alarms and documented costs; validate, plan and deploy to approved sandbox. |
+| ES-013 | Reliability and security | Load tests against agreed workload, independent security/privacy review, dependency and container scans, backup and restore, tenant isolation under concurrency. |
+| ES-014 | Commercial acceptance | 54 functional and 12 non-functional requirements traced to passing evidence; UAT, defect triage, operational runbooks and authorized production approval. |
+
+Managed logout source is added in the GitHub import update, with 12 passing new URL tests. Actual browser/device/provider acceptance remains ES-002. None of these release gates should be marked complete based on source-level coverage alone. Use `docs/requirements/05-Traceability.csv` and `docs/release-gates-v06.md` alongside this backlog.

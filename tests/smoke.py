@@ -1,0 +1,283 @@
+"""Live HTTP integration suite. Use only against the disposable Compose stack."""
+import json, urllib.request, urllib.parse, urllib.error, time, uuid, base64, subprocess, os
+API='http://localhost:8080'; OIDC='http://localhost:8081/realms/edusphere/protocol/openid-connect/token'; passed=0
+def check(ok,desc):
+ global passed
+ if not ok:raise AssertionError(desc)
+ passed+=1;print(f'PASS {passed}: {desc}',flush=True)
+def http(path, token=None, method='GET',body=None,expected=200):
+ headers={'Accept':'application/json'}
+ if token:headers['Authorization']='Bearer '+token
+ if body is not None:headers['Content-Type']='application/json'
+ req=urllib.request.Request(API+path, data=None if body is None else json.dumps(body).encode(),headers=headers,method=method)
+ try:
+  with urllib.request.urlopen(req,timeout=15) as r: code=r.status; data=r.read()
+ except urllib.error.HTTPError as e:code=e.code;data=e.read()
+ check(code==expected,f'{method} {path}: expected {expected}, got {code}')
+ return json.loads(data) if data and data.startswith((b'{',b'[')) else None
+def pdf(path, token):
+ req=urllib.request.Request(API+path,headers={'Authorization':'Bearer '+token,'Accept':'application/pdf'})
+ with urllib.request.urlopen(req,timeout=30) as r:
+  data=r.read();check(r.status==200 and r.headers.get_content_type()=='application/pdf' and data.startswith(b'%PDF-') and r.headers.get('Cache-Control')=='no-store','Authorized confidential PDF')
+def token(name):
+ data=urllib.parse.urlencode({'grant_type':'password','client_id':'edusphere-smoke','username':name,'password':'Demo-only-2026!'}).encode()
+ with urllib.request.urlopen(OIDC,data,timeout=10) as r:return json.load(r)['access_token']
+def subject(t):
+ p=t.split('.')[1];return json.loads(base64.urlsafe_b64decode(p+'='*((4-len(p)%4)%4)))['sub']
+for i in range(90):
+ try:
+  with urllib.request.urlopen(API+'/actuator/health',timeout=3) as r:assert json.load(r)['status']=='UP'
+  op=token('operator');break
+ except Exception:time.sleep(2)
+else:raise RuntimeError('Local API/identity did not become ready')
+a,b,t,p,st=(token(x) for x in ['admin-a','admin-b','teacher','parent','student'])
+root='/api/v1'; suffix=uuid.uuid4().hex[:10]
+http(root+'/me/memberships',expected=401)
+http(root+'/me/memberships','invalid',expected=401)
+http(root+'/platform/tenants',a,'POST',{'name':'No','slug':'no-'+suffix,'adminSubject':subject(a)},403)
+def tenant(name,token_):return http(root+'/platform/tenants',op,'POST',{'name':name,'slug':name.lower().replace(' ','-')+'-'+suffix,'adminSubject':subject(token_)})['id']
+ta,tb=tenant('Test Alpha',a),tenant('Test Beta',b)
+def path(tenant,resource):return root+'/t/'+tenant+'/'+resource
+def add(tenant,who,resource,body):return http(path(tenant,resource),who,'POST',body)['id']
+sa=add(ta,a,'schools',{'name':'Alpha school','code':'A'});sb=add(tb,b,'schools',{'name':'Beta school','code':'B'})
+ca=add(ta,a,'classes',{'schoolId':sa,'name':'Grade 5','academicYear':'2026-27'});cb=add(tb,b,'classes',{'schoolId':sb,'name':'Grade 5','academicYear':'2026-27'})
+ca2=add(ta,a,'classes',{'schoolId':sa,'name':'Grade 6','academicYear':'2026-27'})
+student=lambda s,c,n:{'schoolId':s,'classId':c,'admissionNo':n,'name':'Synthetic '+n}
+x=add(ta,a,'students',student(sa,ca,'A01'));y=add(ta,a,'students',student(sa,ca2,'A02'));z=add(tb,b,'students',student(sb,cb,'B01'))
+http(path(ta,'students'),b,expected=403);http(path(tb,'students'),a,expected=403)
+http(path(ta,'students'),a,'POST',student(sa,cb,'bad'),409)
+http(path(ta,'students'),a,'POST',student(sa,ca,'A01'),409)
+check({r['id'] for r in http(path(ta,'students'),a)}=={x,y},'Tenant A only sees its own students')
+http(path(ta,'students/'+z),a,'PUT',{'name':'forbidden'},404)
+for who,role in [(t,'TEACHER'),(p,'PARENT'),(st,'STUDENT')]:http(path(ta,'memberships'),a,'PUT',{'subject':subject(who),'role':role,'active':'true'})
+http(path(ta,'teacher-classes'),a,'POST',{'subject':subject(t),'classId':ca})
+for who in [p,st]:http(path(ta,'student-access'),a,'POST',{'subject':subject(who),'studentId':x})
+http(path(ta,'student-access'),a,'POST',{'subject':subject(st),'studentId':y},409)
+http(path(ta,'students'),p,expected=403)
+check([r['id'] for r in http(path(ta,'portal'),p)['children']]==[x],'Parent only sees linked child')
+check([r['id'] for r in http(path(ta,'portal'),t)['students']]==[x],'Teacher sees assigned class only')
+att={'studentId':x,'day':'2026-11-28','status':'PRESENT'}
+http(path(ta,'attendance'),t,'PUT',att);http(path(ta,'attendance'),t,'PUT',att)
+http(path(ta,'attendance'),t,'PUT',{**att,'status':'ABSENT'},409)
+http(path(ta,'attendance'),t,'PUT',{**att,'studentId':y},403)
+http(path(ta,'attendance'),p,'PUT',att,403)
+check(len(http(path(ta,'attendance'),a))==1,'Attendance retry does not duplicate')
+invoice=add(ta,a,'invoices',{'studentId':x,'reference':'fee-1','amount':'10000','dueDate':'2026-12-01'})
+payment={'invoiceId':invoice,'reference':'receipt-1','amount':'4000'}
+first=http(path(ta,'payments'),a,'POST',payment);second=http(path(ta,'payments'),a,'POST',payment)
+check(first['id']==second['id'] and second['replayed'],'Payment retry is idempotent')
+http(path(ta,'payments'),a,'POST',{**payment,'reference':'receipt-2','amount':'6001'},400)
+check(http(path(ta,'invoices'),a)[0]['paid']==4000,'Rejected overpayment leaves ledger unchanged')
+e=add(ta,a,'exams',{'classId':ca,'name':'Mathematics','maxMarks':'100'})
+mark={'examId':e,'studentId':x,'earned':'91'}
+http(path(ta,'marks'),a,'PUT',{**mark,'earned':'101'},400);http(path(ta,'marks'),a,'PUT',mark)
+check(not http(path(ta,'portal'),p)['results'],'Unpublished marks are hidden')
+report=path(ta,'reports/students/'+x+'/report-card?academicYear=2026-27')
+http(report,p,expected=404)
+http(path(ta,'exams/'+e+'/publish'),a,'POST')
+pdf(report,a);pdf(report,p);pdf(report,st)
+http(report,b,expected=403);http(report,t,expected=403)
+http(path(ta,'reports/students/'+y+'/report-card?academicYear=2026-27'),p,expected=403)
+
+check(http(path(ta,'portal'),p)['results'][0]['earned']==91,'Published marks visible to parent')
+http(path(ta,'marks'),a,'PUT',mark,409)
+# v0.2 additions: positive paths and tenant/resource boundaries.
+check(http(root+'/me/capabilities',op)['platformOperator'],'Operator capability granted')
+check(not http(root+'/me/capabilities',a)['platformOperator'],'School admin not platform operator')
+add(ta,a,'branches',{'schoolId':sa,'name':'North Campus','code':'N'})
+http(path(ta,'branches'),a,'POST',{'schoolId':sb,'name':'Foreign Campus','code':'F'},409)
+subject_a=add(ta,a,'subjects',{'schoolId':sa,'name':'Math','code':'MATH'})
+period={'classId':ca,'subjectId':subject_a,'teacherSubject':subject(t),'weekday':'1','startsAt':'09:00','endsAt':'10:00'}
+add(ta,a,'timetable',period)
+http(path(ta,'timetable'),a,'POST',{**period,'startsAt':'09:30','endsAt':'10:30'},409)
+http(path(ta,'timetable'),a,'POST',{**period,'endsAt':'08:00'},400)
+add(ta,a,'timetable',{**period,'startsAt':'10:00','endsAt':'11:00'})
+check(len(http(path(ta,'portal'),p)['timetable'])==2,'Parent timetable only linked class')
+check(len(http(path(ta,'portal'),t)['timetable'])==2,'Teacher timetable only assigned teacher')
+http(path(ta,'timetable'),p,expected=403)
+copy=add(ta,a,'library-copies',{'schoolId':sa,'title':'Synthetic textbook','accessionNo':'LIB1'})
+loan={'copyId':copy,'studentId':x,'issuedOn':'2026-11-28','dueOn':'2026-12-05'}
+loan_id=add(ta,a,'library-loans',loan)
+http(path(ta,'library-loans'),a,'POST',loan,409)
+http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-27'},400)
+http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'})
+http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'},409)
+check(http(path(ta,'library-copies'),a)[0]['available'],'Returned book available')
+http(path(ta,'library-loans'),a,'POST',{**loan,'studentId':z},404)
+item=add(ta,a,'inventory',{'schoolId':sa,'name':'Pencils','sku':'P1'})
+move={'itemId':item,'delta':'20','reason':'Initial count'}
+add(ta,a,'stock-movements',move)
+http(path(ta,'stock-movements'),a,'POST',{**move,'delta':'-21'},400)
+check(http(path(ta,'inventory'),a)[0]['quantity']==20,'Stock unchanged after invalid adjustment')
+add(ta,a,'stock-movements',{**move,'delta':'-5','reason':'Class issue'})
+check(http(path(ta,'inventory'),a)[0]['quantity']==15,'Stock ledger applied')
+add(ta,a,'fee-structures',{'classId':ca,'name':'Tuition','amount':'12000'})
+pr=add(ta,p,'privacy-requests',{'kind':'ACCESS','details':'Synthetic request'})
+http(path(ta,'privacy-requests'),p,expected=403)
+check([r['id'] for r in http(path(ta,'portal'),p)['privacy_requests']]==[pr],'Requester sees own case')
+check(not http(path(ta,'portal'),st)['privacy_requests'],'Other linked user cannot see private case')
+http(path(ta,'privacy-requests/'+pr+'/status'),a,'PUT',{'status':'RESOLVED'})
+check(http(path(ta,'portal'),p)['privacy_requests'][0]['status']=='RESOLVED','Requester sees resolution status')
+http(path(ta,'privacy-requests/'+pr+'/status'),p,'PUT',{'status':'IN_REVIEW'},403)
+http(root+'/platform/metrics',a,expected=403)
+check(http(root+'/platform/metrics',op)['total_tenants']>=2,'Operator aggregate tenant count')
+# v0.3 operations: permission, same-school links, capacity and transition checks.
+route=add(ta,a,'operations/transport-routes',{'schoolId':sa,'name':'North','routeCode':'N1'})
+vehicle=add(ta,a,'operations/transport-vehicles',{'schoolId':sa,'routeId':route,'registration':'TEST-001','capacity':'1'})
+alloc={'vehicleId':vehicle,'studentId':x,'startedOn':'2026-11-28'}
+http(path(ta,'operations/transport-allocations'),p,'POST',alloc,403)
+http(path(ta,'operations/transport-allocations'),a,'POST',{**alloc,'studentId':z},404)
+trip=add(ta,a,'operations/transport-allocations',alloc)
+http(path(ta,'operations/transport-allocations'),a,'POST',{**alloc,'studentId':y},409)
+http(path(ta,'operations/transport-allocations/'+trip+'/close'),a,'PUT',{'endedOn':'2026-11-27'},409)
+http(path(ta,'operations/transport-allocations/'+trip+'/close'),a,'PUT',{'endedOn':'2026-11-29'})
+add(ta,a,'operations/transport-allocations',{**alloc,'studentId':y,'startedOn':'2026-11-30'})
+room=add(ta,a,'operations/hostel-rooms',{'schoolId':sa,'building':'A','roomNo':'101','capacity':'1'})
+resident=add(ta,a,'operations/hostel-allocations',{'roomId':room,'studentId':x,'startedOn':'2026-11-28'})
+http(path(ta,'operations/hostel-allocations'),a,'POST',{'roomId':room,'studentId':y,'startedOn':'2026-11-28'},409)
+http(path(ta,'operations/hostel-allocations/'+resident+'/close'),a,'PUT',{'endedOn':'2026-11-29'})
+staff=add(ta,a,'staff',{'schoolId':sa,'name':'Synthetic Staff','employeeNo':'P001'})
+pay={'staffId':staff,'periodStart':'2026-11-01','grossMinor':'10000','deductionsMinor':'2000'}
+record=add(ta,a,'operations/payroll-records',pay)
+http(path(ta,'operations/payroll-records'),a,'POST',pay,409)
+http(path(ta,'operations/payroll-records'),p,expected=403)
+http(path(ta,'operations/payroll-records/'+record+'/status'),a,'PUT',{'status':'PAID','paymentReference':'P1'},409)
+http(path(ta,'operations/payroll-records/'+record+'/status'),a,'PUT',{'status':'APPROVED'})
+payslip=path(ta,'reports/payroll/'+record+'/payslip')
+http(payslip,a,expected=404)
+http(path(ta,'operations/payroll-records/'+record+'/status'),a,'PUT',{'status':'PAID','paymentReference':'P1'})
+pdf(payslip,a);http(payslip,p,expected=403);http(payslip,b,expected=403)
+
+check(http(path(ta,'operations/payroll-records'),a)[0]['net_minor']==8000,'Payroll net and payment history')
+correction={**att,'status':'ABSENT','reason':'Synthetic correction'}
+http(path(ta,'operations/attendance-corrections'),t,'POST',correction,403)
+add(ta,a,'operations/attendance-corrections',correction)
+check(http(path(ta,'portal'),p)['attendance'][0]['status']=='ABSENT','Parent sees corrected status')
+http(path(ta,'operations/attendance-corrections'),a,'POST',correction,409)
+check(len(http(path(ta,'operations/attendance-corrections'),a))==1,'Correction history unchanged on retry')
+http(path(tb,'operations/hostel-rooms'),a,expected=403)
+check(not http(path(tb,'operations/hostel-rooms'),b),'Other tenant cannot see rooms')
+# v0.4: role-scoped learning, finance, privacy and imports.
+brand={'schoolId':sa,'displayName':'Synthetic Alpha','accent':'#123abc'}
+add(ta,a,'extended/school-branding',brand)
+http(path(ta,'extended/school-branding'),p,expected=403)
+http(path(ta,'extended/school-branding'),a,'POST',{**brand,'accent':'url(x)'},400)
+check(http(path(ta,'extended/school-branding'),a)[0]['accent']=='#123abc','Brand validation')
+year={'schoolId':sa,'label':'2026-27','startsOn':'2026-04-01','endsOn':'2027-03-31'}
+add(ta,a,'extended/academic-years',year)
+http(path(ta,'extended/academic-years'),a,'POST',{**year,'label':'overlap'},409)
+pa={**att,'period':'2'}
+pa1=add(ta,t,'extended/period-attendance',pa)
+check(add(ta,t,'extended/period-attendance',pa)==pa1,'Period replay stable')
+http(path(ta,'extended/period-attendance'),t,'POST',{**pa,'studentId':y},403)
+http(path(ta,'extended/period-attendance'),p,'POST',pa,403)
+check(len(http(path(ta,'extended/period-attendance'),p))==1,'Guardian linked period record')
+check(len(http(path(ta,'portal'),p)['period_attendance'])==1,'Mobile portal period records')
+hw=add(ta,t,'homework',{'classId':ca,'title':'Practice','body':'Synthetic task','dueDate':'2026-12-03'})
+sub={'homeworkId':hw,'studentId':x,'body':'Synthetic answer'}
+http(path(ta,'extended/homework-submissions'),p,'POST',sub,403)
+http(path(ta,'extended/homework-submissions'),st,'POST',{**sub,'studentId':y},403)
+submission=add(ta,st,'extended/homework-submissions',sub)
+http(path(ta,'extended/homework-submissions'),st,'POST',sub,409)
+feedback=path(ta,'extended/homework-submissions/'+submission+'/feedback')
+http(feedback,st,'PUT',{'feedback':'Not authorized'},403)
+http(feedback,t,'PUT',{'feedback':'Good work'})
+http(feedback,t,'PUT',{'feedback':'Already reviewed'},409)
+check(http(path(ta,'portal'),p)['homework_submissions'][0]['feedback']=='Good work','Guardian feedback restricted to linked student')
+refund={'paymentId':first['id'],'reference':'refund-1','amount':'1000','reason':'External refund confirmed'}
+r1=add(ta,a,'extended/offline-refunds',refund)
+check(add(ta,a,'extended/offline-refunds',refund)==r1,'Refund replay stable')
+http(path(ta,'extended/offline-refunds'),a,'POST',{**refund,'reference':'refund-2','amount':'3001'},400)
+http(path(ta,'extended/offline-refunds'),p,'POST',refund,403)
+check(http(path(ta,'invoices'),a)[0]['paid']==3000,'Refund reduces paid amount once')
+consent={'studentId':x,'noticeVersion':'1','purpose':'Synthetic purpose','basis':'CONSENT','guardianVerified':'true','evidenceReference':'test-evidence'}
+http(path(ta,'extended/processing-records'),a,'POST',{**consent,'guardianVerified':'false'},400)
+record_id=add(ta,a,'extended/processing-records',consent)
+withdraw=path(ta,'extended/processing-records/'+record_id+'/withdraw')
+http(withdraw,p,'PUT',{},403);http(withdraw,a,'PUT',{});http(withdraw,a,'PUT',{},409)
+check(http(path(ta,'extended/processing-records'),a)[0]['withdrawn_at'] is not None,'Consent withdrawal logged')
+add(ta,a,'extended/transport-stops',{'routeId':route,'name':'Synthetic stop','sequenceNo':'1'})
+http(path(ta,'extended/transport-stops'),a,'POST',{'routeId':route,'name':'Duplicate stop','sequenceNo':'1'},409)
+imp={'kind':'STAFF','schoolId':sa,'reference':'import-1','rows':'I01\tSynthetic Staff 1\nI02\tSynthetic Staff 2'}
+http(path(ta,'imports/preview'),p,'POST',imp,403)
+preview=http(path(ta,'imports/preview'),a,'POST',imp)
+check(preview['valid'] and preview['rows']==2,'Staff import preview')
+http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':'wrong'},409)
+committed=http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':preview['digest']})
+retry=http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':preview['digest']})
+check(committed['id']==retry['id'] and retry['replayed'],'Import retry stable')
+http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':'I03\tChanged','digest':preview['digest']},409)
+check(not http(path(ta,'imports/preview'),a,'POST',{**imp,'reference':'import-2'})['valid'],'Existing employee code detected')
+check(not http(path(tb,'extended/school-branding'),b),'Tenant B branding isolated')
+# In-app notifications and immutable plan history.
+notice=add(ta,a,'announcements',{'title':'Synthetic announcement','body':'School update'})
+notices=http(path(ta,'notifications'),p)
+check({'HOMEWORK_FEEDBACK','ANNOUNCEMENT'}.issubset({r['kind'] for r in notices}),'Guardian sees own generic notifications')
+student_notices=http(path(ta,'notifications'),st)
+check(not ({r['id'] for r in notices}&{r['id'] for r in student_notices}),'Each recipient owns separate notification')
+notification=notices[0]['id'];np=path(ta,'notifications/'+notification+'/read')
+http(np,st,'PUT',{},404);http(np,p,'PUT',{});http(np,p,'PUT',{})
+check(next(r for r in http(path(ta,'notifications'),p) if r['id']==notification)['read_at'] is not None,'Own notification marked read')
+absent={**att,'day':'2026-11-30','status':'ABSENT'}
+http(path(ta,'attendance'),t,'PUT',absent);http(path(ta,'attendance'),t,'PUT',absent)
+check(sum(r['kind']=='ABSENCE' for r in http(path(ta,'notifications'),p))==1,'Absence retry does not duplicate notification')
+plan={'code':'DEMO_'+suffix.upper(),'version':'1','name':'Synthetic plan','monthlyMinor':'99900','studentLimit':'10'}
+http(root+'/platform/plan-versions',a,'POST',plan,403)
+plan1=http(root+'/platform/plan-versions',op,'POST',plan)['id']
+http(root+'/platform/plan-versions',op,'POST',plan,409)
+plan2=http(root+'/platform/plan-versions',op,'POST',{**plan,'version':'2','studentLimit':'1'})['id']
+assign=root+'/platform/tenants/'+ta+'/plan-assignments'
+http(assign,a,'POST',{'planId':plan1,'reference':'plan-1'},403)
+assigned=http(assign,op,'POST',{'planId':plan1,'reference':'plan-1'})
+check(http(assign,op,'POST',{'planId':plan1,'reference':'plan-1'})['id']==assigned['id'],'Plan assignment idempotent')
+http(assign,op,'POST',{'planId':plan2,'reference':'plan-2'},409)
+check(http(path(ta,'entitlements'),a)['student_limit']==10,'Plan limit applied')
+check(http(path(ta,'subscription/assignments'),a)[0]['version']==1,'Assigned published version preserved')
+check(not http(path(tb,'subscription/assignments'),b),'No plan history leakage')
+transition={'studentId':x,'classId':ca2,'reason':'Synthetic promotion'}
+http(path(ta,'extended/student-transitions'),t,'POST',transition,403)
+http(path(ta,'extended/student-transitions'),a,'POST',{**transition,'classId':cb},404)
+add(ta,a,'extended/student-transitions',transition)
+http(path(ta,'extended/student-transitions'),a,'POST',transition,409)
+check(http(path(ta,'extended/student-transitions'),a)[0]['old_class_id']==ca,'Previous class retained')
+check(not http(path(ta,'portal'),t)['students'],'Old teacher no longer sees promoted student in roster')
+http(path(ta,'memberships'),a,'PUT',{'subject':subject(p),'role':'PARENT','active':'false'})
+http(path(ta,'portal'),p,expected=403)
+# v0.5: actual API acceptance tests; no provider secrets in standard CI.
+support=root+'/platform/tenants/'+ta+'/support-grants'
+grant=http(support,op,'POST',{'reason':'Synthetic diagnostic review'})['id']
+http(support+'/'+grant+'/diagnostics',op,expected=403)
+http(path(ta,'support-grants'),b,expected=403)
+http(path(ta,'support-grants/'+grant+'/approve'),a,'POST',{'minutes':'4'},400)
+http(path(ta,'support-grants/'+grant+'/approve'),a,'POST',{'minutes':'5'})
+check(http(support+'/'+grant+'/diagnostics',op)['active_students']==2,'Approved diagnostics limited to count')
+http(path(ta,'support-grants/'+grant+'/revoke'),a,'POST',{})
+http(support+'/'+grant+'/diagnostics',op,expected=403)
+http(path(ta,'documents'),p,expected=403)
+http(path(ta,'documents'),b,expected=403)
+check(http(path(ta,'documents'),a)==[],'No document metadata leak')
+http(path(ta,'student-invoices/'+invoice+'/checkout'),a,'POST',{},503)
+http(path(ta,'subscription/checkout'),a,'POST',{'planId':plan1},503)
+http(root+'/payments/webhook/FEE',method='POST',body={},expected=403)
+old=add(tb,b,'extended/academic-years',{'schoolId':sb,'label':'2000-01','startsOn':'2000-04-01','endsOn':'2001-03-31'})
+oldclass=add(tb,b,'classes',{'schoolId':sb,'name':'Archive','academicYear':'2000-01'})
+http(path(tb,'academic-years/'+old+'/close'),b,'POST',{})
+http(path(tb,'exams'),b,'POST',{'classId':oldclass,'name':'Blocked','maxMarks':'100'},409)
+http(path(tb,'classes'),b,'POST',{'schoolId':sb,'name':'Blocked','academicYear':'2000-01'},409)
+check(http(path(ta,'export-summary'),a)['students']==2,'Authorized export summary')
+http(path(ta,'export-core'),b,expected=403)
+check(len(http(path(ta,'export-core'),a)['students'])==2,'Core export contains only tenant data')
+closure=add(ta,a,'closure-requests',{'reason':'Synthetic closure'})
+http(root+'/platform/tenants/'+ta+'/closure-requests/'+closure+'/approve',a,'POST',{},403)
+http(root+'/platform/tenants/'+ta+'/closure-requests/'+closure+'/approve',op,'POST',{})
+http(root+'/platform/tenants/'+ta+'/status',op,'PATCH',{'status':'ACTIVE'},409)
+http(root+'/platform/tenants/'+ta+'/status',op,'PATCH',{'status':'SUSPENDED'})
+http(path(ta,'dashboard'),a,expected=403);http(path(tb,'dashboard'),b)
+# Run PostgreSQL directly as runtime role (not owner) to exercise RLS and context reset.
+if os.environ.get('EDU_SKIP_RLS')!='1':
+ sql=f"""SELECT count(*) FROM students; BEGIN; SELECT set_config('edu.tenant','{ta}',true); SELECT count(*) FROM students; COMMIT; SELECT count(*) FROM students; BEGIN; SELECT set_config('edu.tenant','{tb}',true); SELECT count(*) FROM students; COMMIT; SELECT count(*) FROM students;"""
+ cmd=['docker','compose','exec','-T','-e','PGPASSWORD=dev-app-only','db','psql','-h','127.0.0.1','-U','edu_app','-d','edusphere','-Atq','-v','ON_ERROR_STOP=1','-c',sql]
+ lines=subprocess.check_output(cmd,text=True).splitlines();counts=[int(v) for v in lines if v.isdigit()];check(counts==[0,2,0,1,0],f'RLS fail closed and pooled context reset: {counts}')
+ sql=f"BEGIN; SELECT set_config('edu.tenant','{ta}',true); INSERT INTO schools(tenant_id,id,name,code) VALUES('{tb}','{uuid.uuid4()}','forbidden','FORBIDDEN'); COMMIT;"
+ r=subprocess.run(cmd[:-1]+[sql],text=True,capture_output=True);check(r.returncode!=0 and 'row-level security' in r.stderr,'RLS blocks cross-tenant direct inserts')
+print(f'Integration suite: {passed} assertions passed')

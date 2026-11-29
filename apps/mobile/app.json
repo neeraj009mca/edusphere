@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "EduSphere",
+    "slug": "edusphere",
+    "version": "0.6.0",
+    "scheme": "edusphere",
+    "ios": {
+      "bundleIdentifier": "com.edusphere.school"
+    },
+    "android": {
+      "package": "com.edusphere.school"
+    }
+  }
+}

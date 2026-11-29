@@ -1,0 +1,48 @@
+const assert=require('node:assert/strict');const {test}=require('node:test');const {tenantPath,toMinor,rupees,display,request}=require(process.env.EDU_CLIENT_JS);
+const id='00000000-0000-4000-8000-000000000001';
+test('tenant path',()=>assert.equal(tenantPath(id,'students'),`/t/${id}/students`));
+test('nested path',()=>assert.equal(tenantPath(id,`exams/${id}/publish`),`/t/${id}/exams/${id}/publish`));
+test('reject traversal',()=>assert.throws(()=>tenantPath(id,'../students')));
+test('reject invalid tenant',()=>assert.throws(()=>tenantPath('bad','students')));
+test('reject query injection',()=>assert.throws(()=>tenantPath(id,'students?x=1')));
+test('exact decimal',()=>assert.equal(toMinor('12.34'),'1234'));
+test('decimal padding',()=>assert.equal(toMinor('1.2'),'120'));
+test('whole rupees',()=>assert.equal(toMinor('2'),'200'));
+for(const value of ['0','-1','1.123','1e3',' ','1000000000','1,000'])test(`reject amount ${JSON.stringify(value)}`,()=>assert.throws(()=>toMinor(value)));
+test('rupees format',()=>assert.equal(rupees(1234),'₹12.34'));
+test('reject unsafe amount',()=>assert.throws(()=>rupees(Number.MAX_SAFE_INTEGER+1)));
+test('display currency',()=>assert.equal(display('paid',0),'₹0.00'));
+test('display null',()=>assert.equal(display('name',null),'—'));
+test('client sends bearer and JSON',async()=>{const original=global.fetch;try{global.fetch=async(url,options)=>{assert.equal(url,'https://example.invalid/api/v1/me/memberships');assert.equal(options.headers.Authorization,'Bearer fake');assert.equal(options.body,'{"name":"Demo"}');return new Response('{"id":"ok"}',{status:200})};assert.deepEqual(await request('https://example.invalid/','fake','/me/memberships','POST',{name:'Demo'}),{id:'ok'})}finally{global.fetch=original}});
+test('client propagates safe API errors',async()=>{const original=global.fetch;try{global.fetch=async()=>new Response('{"error":"Access denied"}',{status:403});await assert.rejects(request('https://example.invalid','fake','/me/memberships'),/Access denied/)}finally{global.fetch=original}});
+
+const {filterRows,pageRows,attendancePercent,csvRows}=require(require('node:path').join(require('node:path').dirname(process.env.EDU_CLIENT_JS),'view.js'));
+const records=[{id:1,name:'Asha',score:20},{id:2,name:'Bina',score:3},{id:3,name:'Amit',score:10}];
+test('case insensitive filter',()=>assert.deepEqual(filterRows(records,'  ASHA ','',false),[records[0]]));
+test('numeric ascending sort',()=>assert.deepEqual(filterRows(records,'','score',false).map(r=>r.id),[2,3,1]));
+test('descending sort',()=>assert.deepEqual(filterRows(records,'','score',true).map(r=>r.id),[1,3,2]));
+test('sort does not mutate source',()=>assert.deepEqual(records.map(r=>r.id),[1,2,3]));
+test('no matching filter',()=>assert.deepEqual(filterRows(records,'unknown','',false),[]));
+test('page clamps high',()=>assert.deepEqual(pageRows(records,99,2),{rows:[records[2]],page:1,pages:2}));
+test('page clamps low',()=>assert.equal(pageRows(records,-5,2).page,0));
+test('empty page',()=>assert.deepEqual(pageRows([],0,10),{rows:[],page:0,pages:1}));
+test('reject invalid page size',()=>assert.throws(()=>pageRows(records,0,0)));
+test('attendance calculation',()=>assert.equal(attendancePercent(9,10),90));
+test('attendance no data',()=>assert.equal(attendancePercent(0,0),null));
+test('attendance impossible values',()=>assert.equal(attendancePercent(11,10),null));
+test('attendance invalid integer',()=>assert.equal(attendancePercent(1.5,2),null));
+test('collected currency',()=>assert.equal(display('collected_minor',100),'₹1.00'));
+
+test('CSV quotes and commas',()=>assert.equal(csvRows([{name:'A,"B"'}]),'"name"\r\n"A,""B"""'));
+test('CSV neutralizes formula',()=>assert.equal(csvRows([{name:'  =1+2'}]),'"name"\r\n"\'  =1+2"'));
+test('CSV neutralizes tab and plus',()=>assert.ok(csvRows([{name:'\t+42'}]).includes("'\t+42")));
+test('CSV includes later columns',()=>assert.ok(csvRows([{a:'x'},{b:'y'}]).startsWith('"a","b"')));
+test('payroll currency',()=>assert.equal(display('net_minor',8000),'₹80.00'));
+
+const {cognitoLogoutUrl}=require(require('node:path').join(require('node:path').dirname(process.env.EDU_CLIENT_JS),'logout.js'));
+const endpoint='https://example.auth.ap-south-1.amazoncognito.com/logout';
+test('managed mobile logout uses exact registered callback',()=>{const u=new URL(cognitoLogoutUrl(endpoint,'client123','edusphere://oauthredirect'));assert.equal(u.searchParams.get('client_id'),'client123');assert.equal(u.searchParams.get('logout_uri'),'edusphere://oauthredirect')});
+test('managed web logout retains HTTPS return',()=>assert.equal(new URL(cognitoLogoutUrl(endpoint,'client123','https://school.example/')).searchParams.get('logout_uri'),'https://school.example/'));
+for(const bad of ['http://example.com/logout','https://example.com/login','https://u:p@example.com/logout','https://example.com/logout?client_id=x','https://example.com/logout#bad'])test('reject logout endpoint '+bad,()=>assert.throws(()=>cognitoLogoutUrl(bad,'client123','edusphere://oauthredirect')));
+for(const bad of ['http://school.example/','edusphere://other','javascript:alert(1)','https://school.example/?next=bad'])test('reject logout callback '+bad,()=>assert.throws(()=>cognitoLogoutUrl(endpoint,'client123',bad)));
+test('reject empty logout client',()=>assert.throws(()=>cognitoLogoutUrl(endpoint,'','edusphere://oauthredirect')));

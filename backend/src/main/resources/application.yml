@@ -1,0 +1,46 @@
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+spring:
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/edusphere}
+    username: ${DB_USER:edu_app}
+    password: ${DB_PASSWORD}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/edusphere}
+    user: ${MIGRATION_USER:edu_owner}
+    password: ${MIGRATION_PASSWORD:}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER:http://localhost:8081/realms/edusphere}
+          jwk-set-uri: ${OIDC_JWKS:http://localhost:8081/realms/edusphere/protocol/openid-connect/certs}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+edusphere:
+  identity-mode: ${IDENTITY_MODE:oidc}
+  cognito-clients: ${COGNITO_CLIENTS:}
+  cognito-scope: ${COGNITO_SCOPE:}
+  audience: ${OIDC_AUDIENCE:edusphere-api}
+  platform-subject: ${PLATFORM_SUBJECT:disabled}
+  allowed-origin: ${WEB_ORIGIN:http://localhost:5173}
+  scanner-host: ${SCANNER_HOST:}
+  scanner-port: ${SCANNER_PORT:3310}
+  fee-merchant-tenant: ${FEE_MERCHANT_TENANT:}
+  fee-key: ${FEE_KEY:}
+  fee-secret: ${FEE_SECRET:}
+  fee-webhook: ${FEE_WEBHOOK:}
+  subscription-key: ${SUBSCRIPTION_KEY:}
+  subscription-secret: ${SUBSCRIPTION_SECRET:}
+  subscription-webhook: ${SUBSCRIPTION_WEBHOOK:}

@@ -1,0 +1,67 @@
+﻿Requirement ID,Business requirement,Release,Story ID,Test ID,Acceptance / verification,Status
+TEN-01,BR-01,R0,US-TEN-01,TC-TEN-01,Submit a verified unique registration twice; exactly one tenant is created and an unverified registration cannot activate.,Planned - not executed
+TEN-02,BR-01,R0,US-TEN-02,TC-TEN-02,Simulate identity-provider timeout; retry completes the same tenant and does not duplicate membership.,Planned - not executed
+TEN-03,BR-01,R0,US-TEN-03,TC-TEN-03,Suspending a tenant blocks normal data access while allowing explicitly approved billing/export paths; transition is audited.,Planned - not executed
+TEN-04,BR-02,R0,US-TEN-04,TC-TEN-04,User with A and B memberships can switch; revoked or unknown tenant returns denied without data.,Planned - not executed
+IAM-01,BR-02,R0,US-IAM-01,TC-IAM-01,Expired or wrong-client token fails; privileged account cannot enter without required MFA; logout terminates local session.,Planned - not executed
+IAM-02,BR-02,R0,US-IAM-02,TC-IAM-02,Invitation is single-use and expires; deactivation blocks next protected request for that tenant only.,Planned - not executed
+IAM-03,BR-02,R0,US-IAM-03,TC-IAM-03,An administrator cannot grant permissions beyond their delegation; denied assignment makes no change.,Planned - not executed
+IAM-04,BR-02,R0,US-IAM-04,TC-IAM-04,"Known IDs from tenant B cannot be read, changed, counted or signed by A; missing tenant context fails closed.",Planned - not executed
+IAM-05,BR-02,R1,US-IAM-05,TC-IAM-05,"Without active approval, operator cannot read tenant records; expiration removes access and audit identifies the real operator.",Planned - not executed
+ORG-01,BR-01,R0,US-ORG-01,TC-ORG-01,Branch must reference a school in same tenant; duplicate school code in scope is rejected.,Planned - not executed
+ORG-02,BR-12,R1,US-ORG-02,TC-ORG-02,Changing display timezone does not alter stored instants; currency change is restricted after financial posting.,Planned - not executed
+SUB-01,BR-09,R0,US-SUB-01,TC-SUB-01,Changing plan version preserves existing subscription terms; new tenant gets explicitly chosen version.,Planned - not executed
+SUB-02,BR-09,R0,US-SUB-02,TC-SUB-02,Concurrent student creation cannot exceed applicable active-student limit; grace period is applied from configured policy.,Planned - not executed
+SUB-03,BR-09,R1,US-SUB-03,TC-SUB-03,Repeated verified payment event posts one renewal; failed event does not activate plan.,Planned - not executed
+ACD-01,BR-04,R1,US-ACD-01,TC-ACD-01,Overlapping active years follow explicit policy; capacity breach is denied or approved according to school setting.,Planned - not executed
+ACD-02,BR-04,R1,US-ACD-02,TC-ACD-02,Assignment cannot point to different school or tenant; unassigned teacher cannot access roster.,Planned - not executed
+ACD-03,BR-04,R1,US-ACD-03,TC-ACD-03,Closing year blocks standard edits; authorized correction requires reason and audit.,Planned - not executed
+STU-01,BR-03,R1,US-STU-01,TC-STU-01,Duplicate admission number in school returns conflict; unnecessary sensitive fields are not mandatory.,Planned - not executed
+STU-02,BR-03,R1,US-STU-02,TC-STU-02,Invalid rows show errors before commit; retrying a committed batch cannot recreate records.,Planned - not executed
+STU-03,BR-03,R1,US-STU-03,TC-STU-03,Promotion creates new enrollment; old enrollment is unchanged; conflicting active enrollment is rejected.,Planned - not executed
+STU-04,BR-03,R1,US-STU-04,TC-STU-04,Unverified or revoked guardian cannot view child; a guardian with two authorized children sees only those children.,Planned - not executed
+STU-05,BR-10,R1,US-STU-05,TC-STU-05,Infected/quarantined object unavailable; signed URL issued only after resource authorization and expires quickly.,Planned - not executed
+STF-01,BR-03,R1,US-STF-01,TC-STF-01,Inactive staff cannot perform new actions under terminated assignment; historical records retained.,Planned - not executed
+ATT-01,BR-05,R1,US-ATT-01,TC-ATT-01,Submitting same session twice does not duplicate records; unassigned teacher denied; roster snapshot retained.,Planned - not executed
+ATT-02,BR-05,R1,US-ATT-02,TC-ATT-02,"After submission, direct overwrite fails; approved correction creates history and updated effective record.",Planned - not executed
+ATT-03,BR-05,R1,US-ATT-03,TC-ATT-03,Notice sent only to eligible verified recipients; repeated event does not create duplicate notice.,Planned - not executed
+TT-01,BR-04,R1,US-TT-01,TC-TT-01,Two entries sharing teacher and overlapping time rejected; only published schedule visible to students.,Planned - not executed
+FIN-01,BR-06,R1,US-FIN-01,TC-FIN-01,Changing a fee structure does not mutate issued invoices; discount must be within authorized rule.,Planned - not executed
+FIN-02,BR-06,R1,US-FIN-02,TC-FIN-02,Repeated generation for same obligation produces one invoice; total equals sum of lines and approved adjustments.,Planned - not executed
+FIN-03,BR-06,R1,US-FIN-03,TC-FIN-03,Concurrent allocations cannot exceed available payment or invoice balance; receipt number unique in school series.,Planned - not executed
+FIN-04,BR-06,R1,US-FIN-04,TC-FIN-04,Browser success alone never marks paid; verified matching provider event posts exactly once.,Planned - not executed
+FIN-05,BR-06,R1,US-FIN-05,TC-FIN-05,Refund cannot exceed refundable amount; original posting remains; unmatched event enters review queue.,Planned - not executed
+EXM-01,BR-07,R1,US-EXM-01,TC-EXM-01,Versioned grading rules support numeric and descriptive assessments; invalid maxima rejected.,Planned - not executed
+EXM-02,BR-07,R1,US-EXM-02,TC-EXM-02,Out-of-range marks rejected; absent/exempt not silently represented as zero; draft marks not visible to parents.,Planned - not executed
+EXM-03,BR-07,R1,US-EXM-03,TC-EXM-03,Publication fails if mandatory marks missing; revision creates new immutable published snapshot and audit.,Planned - not executed
+HW-01,BR-08,R1,US-HW-01,TC-HW-01,Draft homework hidden; authorized learners see published assignment and due date; inaccessible attachment denied.,Planned - not executed
+COM-01,BR-08,R1,US-COM-01,TC-COM-01,Recipients calculated within tenant and school; draft invisible; restricted content never sent to unrelated users.,Planned - not executed
+COM-02,BR-08,R1,US-COM-02,TC-COM-02,Push payload omits marks and sensitive student details; provider failures retry and eventually dead-letter.,Planned - not executed
+POR-01,BR-08,R1,US-POR-01,TC-POR-01,"After access revocation and refresh, child unavailable; locally cached restricted data cleared on logout.",Planned - not executed
+POR-02,BR-08,R1,US-POR-02,TC-POR-02,Student cannot access peers by changing identifier; unpublished results are not returned.,Planned - not executed
+POR-03,BR-08,R1,US-POR-03,TC-POR-03,Mobile retry after network interruption does not duplicate submission; offline writes are not promised in R1.,Planned - not executed
+REP-01,BR-11,R1,US-REP-01,TC-REP-01,Export matches authorized filtered dataset; CSV formula injection neutralized and download expires.,Planned - not executed
+REP-02,BR-11,R1,US-REP-02,TC-REP-02,Platform dashboard contains counts and commercial data only; tenant details require separate permission.,Planned - not executed
+AUD-01,BR-10,R0,US-AUD-01,TC-AUD-01,"Role change and support grant records identify actor, scope, action and timestamp; normal app role cannot update audit records.",Planned - not executed
+PRV-01,BR-10,R1,US-PRV-01,TC-PRV-01,Consent withdrawal triggers review of affected purposes; legally required records are not silently erased.,Planned - not executed
+PRV-02,BR-10,R1,US-PRV-02,TC-PRV-02,Erasure under hold is blocked and reason recorded; approved export includes only verified subject's eligible data.,Planned - not executed
+PRV-03,BR-10,R1,US-PRV-03,TC-PRV-03,Closing tenant cannot accept normal writes; deletion requires approvals and records backup expiry expectations.,Planned - not executed
+LIB-01,BR-12,R2,US-LIB-01,TC-LIB-01,Same physical copy cannot be loaned twice; returns calculate configured fines.,Planned - not executed
+TRN-01,BR-12,R2,US-TRN-01,TC-TRN-01,Capacity limit and overlapping assignments validated; no GPS tracking by default.,Planned - not executed
+HW-02,BR-08,R2,US-HW-02,TC-HW-02,Only assigned student can submit; file scanning applies; feedback visible only to permitted parties.,Planned - not executed
+ATT-04,BR-05,R2,US-ATT-04,TC-ATT-04,Period attendance distinct from daily record; approved leave follows configured policy.,Planned - not executed
+HR-01,BR-12,R3,US-HR-01,TC-HR-01,Unauthorized teachers cannot read salaries; payroll finalization requires approval.,Planned - not executed
+INV-01,BR-12,R3,US-INV-01,TC-INV-01,Stock transactions cannot create negative stock unless approved policy permits.,Planned - not executed
+HST-01,BR-12,R3,US-HST-01,TC-HST-01,Overlapping bed allocation rejected and resident records restricted to authorized staff.,Planned - not executed
+NFR-01,BR-02,R0,,TC-NFR-01,Real PostgreSQL restricted-role two-tenant suite including pool reuse and asynchronous jobs.,Planned - not executed
+NFR-02,BR-10,R1,,TC-NFR-02,Security review and penetration test; no unresolved critical/high-risk findings.,Planned - not executed
+NFR-03,BR-10,R1,,TC-NFR-03,"Synthetic monitoring, multi-AZ failover exercise and pilot SLO reports.",Planned - not executed
+NFR-04,BR-11,R1,,TC-NFR-04,"Repeatable load test with documented dataset, traffic mix and error-rate target <1%; revise after pilot sizing.",Planned - not executed
+NFR-05,BR-10,R1,,TC-NFR-05,Timed restore drill and data loss verification; cross-region recovery policy pending.,Planned - not executed
+NFR-06,BR-10,R1,,TC-NFR-06,"Privacy review, synthetic data exercise, verified request and legal hold test.",Planned - not executed
+NFR-07,BR-12,R1,,TC-NFR-07,"Locale tests for date, amount, Unicode names and school-local attendance boundaries.",Planned - not executed
+NFR-08,BR-08,R1,,TC-NFR-08,Automated + manual accessibility audits on primary workflows.,Planned - not executed
+NFR-09,BR-09,R1,,TC-NFR-09,Staging fault injection verifies alerts and runbook response.,Planned - not executed
+NFR-10,BR-12,R0,,TC-NFR-10,"CI passes architecture checks, migration tests, API compatibility and build.",Planned - not executed
+NFR-11,BR-06,R1,,TC-NFR-11,Concurrent payment and duplicate/out-of-order webhook tests with balance invariants.,Planned - not executed
+NFR-12,BR-08,R1,,TC-NFR-12,"Device/browser matrix and interrupted-request retry, logout and cache-clearing tests.",Planned - not executed

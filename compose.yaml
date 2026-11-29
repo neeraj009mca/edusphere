@@ -1,0 +1,55 @@
+# LOCAL DEVELOPMENT ONLY. Contains disposable demo credentials.
+services:
+  db:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: edusphere
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-postgres-only
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/local/init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d edusphere"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  identity:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: localadmin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: localadmin-only
+      KC_HOSTNAME: http://localhost:8081
+    ports: ["127.0.0.1:8081:8080"]
+    volumes:
+      - ./infra/local/realm.json:/opt/keycloak/data/import/realm.json:ro
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      identity:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/edusphere
+      DB_USER: edu_app
+      DB_PASSWORD: dev-app-only
+      MIGRATION_USER: edu_owner
+      MIGRATION_PASSWORD: dev-owner-only
+      OIDC_ISSUER: http://localhost:8081/realms/edusphere
+      OIDC_JWKS: http://identity:8080/realms/edusphere/protocol/openid-connect/certs
+      SCANNER_HOST: ${SCANNER_HOST:-}
+      SCANNER_PORT: ${SCANNER_PORT:-3310}
+      FEE_MERCHANT_TENANT: ${FEE_MERCHANT_TENANT:-}
+      FEE_KEY: ${FEE_KEY:-}
+      FEE_SECRET: ${FEE_SECRET:-}
+      FEE_WEBHOOK: ${FEE_WEBHOOK:-}
+      SUBSCRIPTION_KEY: ${SUBSCRIPTION_KEY:-}
+      SUBSCRIPTION_SECRET: ${SUBSCRIPTION_SECRET:-}
+      SUBSCRIPTION_WEBHOOK: ${SUBSCRIPTION_WEBHOOK:-}
+      PLATFORM_SUBJECT: 00000000-0000-4000-8000-000000000001
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  pgdata:
