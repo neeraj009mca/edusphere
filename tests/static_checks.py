@@ -56,3 +56,9 @@ assert 'environment:sandbox' in rr['aws_iam_role']['github_sandbox']['assume_rol
 assert 'kms:ViaService' in rr['aws_iam_role_policy']['application']['policy']
 assert 'sslmode=verify-full' in str(runtime['locals'])
 print('AWS runtime JSON parsed; 11 structural isolation/release assertions passed (not Terraform plan or deployment)')
+
+export_source=(root/'backend/src/main/java/com/edusphere/school/ExportController.java').read_text()
+export_tables=set(re.findall(r'new Dataset\("(\w+)"',export_source))
+all_tables=set(re.findall(r'CREATE TABLE (\w+)\(',sql))
+assert export_tables==all_tables,(all_tables-export_tables,export_tables-all_tables)
+print(f'Export allowlist covers {len(export_tables)} logical tables; content/secret exclusions require review on schema changes')
