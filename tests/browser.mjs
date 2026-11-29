@@ -7,6 +7,10 @@ const apiPath=url=>{try{const u=new URL(url);return u.pathname.startsWith('/api/
 page.on('response',r=>{const p=apiPath(r.url());if(p)console.log('API',r.request().method(),p,r.status())});
 page.on('requestfailed',r=>{const p=apiPath(r.url());if(p)console.log('API request failed',r.method(),p,r.failure()?.errorText)});
 page.on('pageerror',e=>console.log('Browser exception',e.name));
+const navigate=async(name)=>{
+ await page.getByLabel('Find a module').fill(name);
+ await page.getByRole('navigation',{name:'Main navigation'}).getByRole('button',{name,exact:true}).click();
+};
 try{
  await page.goto('http://localhost:5173');
  await page.getByRole('button',{name:'Sign in securely'}).click();
@@ -31,7 +35,7 @@ try{
  await page.getByRole('checkbox',{name:'EMAIL',checked:true}).waitFor();
  await email.click();
  await page.getByRole('checkbox',{name:'EMAIL',checked:false}).waitFor();
- await page.getByRole('button',{name:'School appearance',exact:true}).click();
+ await navigate('School appearance');
  await page.getByRole('heading',{name:'Customize your school workspace'}).waitFor();
  await page.getByLabel('School display name',{exact:true}).fill('Beta Academy');
  await page.getByLabel('Brand initials',{exact:true}).fill('BA');
@@ -65,7 +69,7 @@ try{
  await page.screenshot({path:'dashboard-verification.png',fullPage:true});
  // Failure of the new endpoint must not masquerade as an empty school list.
  await page.route('**/api/v1/t/*/appearance',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"Unavailable"}'}));
- await page.getByRole('button',{name:'School appearance',exact:true}).click();
+ await navigate('School appearance');
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByText('School appearance could not be loaded.',{exact:true}).waitFor();
  assert.equal(await page.getByText('Create a school before customizing its workspace.',{exact:true}).count(),0);
@@ -81,6 +85,15 @@ try{
  await page.getByRole('searchbox').fill('impossible-match');
  await page.getByText('No matching records.').waitFor();
  await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true);
+ const menu=page.getByRole('button',{name:'Menu',exact:true});
+ await page.waitForFunction(()=>document.querySelector('[aria-controls=workspace-sidebar]')?.getAttribute('aria-expanded')==='false');
+ await menu.click();
+ await page.getByLabel('Find a module').fill('dashboard');
+ await page.getByLabel('Find a module').press('Enter');
+ await page.getByRole('heading',{name:'Attendance today'}).waitFor();
+ assert.equal(await menu.getAttribute('aria-expanded'),'false');
+ assert.equal(await page.getByRole('heading',{name:'Dashboard',exact:true}).evaluate(el=>document.activeElement===el),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true);
  await page.screenshot({path:'browser-verification.png',fullPage:true});
  console.log('Authenticated browser smoke checks passed');
