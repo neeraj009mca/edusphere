@@ -90,6 +90,7 @@ public class ExportController {
   add(out,new Dataset("class_branch_assignments","tenant_id,id,school_id,class_id,branch_id,actor,updated_at","id","tenant_id=?",1));
   add(out,new Dataset("staff_branch_assignments","tenant_id,id,school_id,staff_id,branch_id,actor,updated_at","id","tenant_id=?",1));
   add(out,new Dataset("branch_access_grants","tenant_id,id,role_id,school_id,branch_id,subject,created_by,created_at,revoked_at,revoked_by","id","tenant_id=?",1));
+  add(out,new Dataset("erasure_cases","tenant_id,id,privacy_request_id,outcome,evidence_reference,reason,requested_by,requested_at,status,reviewed_by,review_reason,reviewed_at,completion_reference,completed_by,completed_at","id","tenant_id=?",1));
   add(out,new Dataset("provider_refund_requests","tenant_id,id,payment_id,provider_refund_id,amount,reason,evidence_reference,requested_by,requested_at,status,reviewed_by,review_reason,reviewed_at,ledger_refund_id,posted_by,posted_at","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }

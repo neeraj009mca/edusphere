@@ -236,7 +236,24 @@ http(path(tb,'retention-holds/'+hold+'/release'),b,'POST',{'reason':'Foreign ten
 http(holdPath+'/'+hold+'/release',a,'POST',{'reason':''},400)
 http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Synthetic preservation ended'})
 http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Replay'},409)
-http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'},409)
+ec=path(ta,'erasure-cases')
+proposal={'privacyRequestId':erase,'outcome':'RETAINED','reason':'Synthetic approved retention','evidenceReference':'review-123'}
+http(ec,p,'POST',proposal,403)
+http(path(tb,'erasure-cases'),b,'POST',proposal,404)
+case=http(ec,a,'POST',proposal)['id']
+check(http(ec,a,'POST',proposal)['id']==case,'Erasure proposal exact retry')
+review=root+'/platform/tenants/'+ta+'/erasure-cases/'+case+'/review'
+http(review,a,'POST',{'status':'APPROVED','reason':'Unauthorized'},403)
+http(ec+'/'+case+'/complete',a,'POST',{'completionReference':'complete-123'},409)
+http(review,op,'POST',{'status':'APPROVED','reason':'Independent synthetic approval'})
+hold2=http(holdPath,a,'POST',{'reason':'Preservation after approval'})['id']
+http(ec+'/'+case+'/complete',a,'POST',{'completionReference':'complete-123'},409)
+http(holdPath+'/'+hold2+'/release',a,'POST',{'reason':'Preservation ended'})
+http(ec+'/'+case+'/complete',a,'POST',{'completionReference':'complete-123'})
+check(http(ec+'/'+case+'/complete',a,'POST',{'completionReference':'complete-123'})['replayed'],'Erasure completion replay')
+check(any(r['id']==erase and r['status']=='RESOLVED' for r in http(path(ta,'portal'),p)['privacy_requests']),'Requester sees approved outcome status')
+check(not http(path(tb,'erasure-cases'),b),'Erasure review tenant isolation')
 check(len(http(path(ta,'students'),a))==2,'Case status does not erase student records')
 check(http(holdPath,a)[0]['released_at'] is not None,'Retention hold history retained')
 
@@ -724,7 +741,7 @@ for resource in ['driver-assignments','transport-stop-assignments','hostel-reser
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==74,'Complete logical export dataset catalog')
+check(len(datasets)==75,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
