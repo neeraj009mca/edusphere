@@ -22,6 +22,21 @@ try{
  await page.getByRole('heading',{name:'Attendance today'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Operator view'}).count(),0);
  // Enterprise audit explorer uses server-side filters and preserves empty/error states.
+ // The operations chat reads dashboard totals and never requests individual records.
+ await navigate('Operations assistant');
+ const question=page.getByRole('textbox',{name:'Ask a question'});
+ const conversation=page.getByRole('log',{name:'Conversation'});
+ await question.fill('How many active students?');
+ await question.press('Enter');
+ await conversation.getByText(/Enrollment: .* active students/).waitFor();
+ await conversation.getByText(/Source: EduSphere dashboard/).waitFor();
+ await question.fill('Show student names');
+ await question.press('Enter');
+ await conversation.getByText(/can’t look up individual records/).waitFor();
+ await page.getByRole('button',{name:'How do I open monthly billing?',exact:true}).click();
+ await conversation.getByRole('button',{name:'Open Monthly fee billing',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Clear chat'}).click();
+ assert.equal(await conversation.getByText(/Enrollment: .* active students/).count(),0);
  await navigate('Audit');
  await page.getByRole('heading',{name:'Audit explorer',exact:true}).waitFor();
  await page.getByRole('region',{name:'Audit explorer',exact:true}).locator('tbody td').first().waitFor();
