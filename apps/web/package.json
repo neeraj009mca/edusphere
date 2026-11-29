@@ -9,15 +9,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "oidc-client-ts": "3.3.0",
     "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "oidc-client-ts": "3.3.0"
+    "react-dom": "19.1.0"
   },
   "devDependencies": {
     "@types/react": "19.1.2",
     "@types/react-dom": "19.1.2",
+    "@vitejs/plugin-react": "4.5.2",
+    "playwright": "1.65.1",
     "typescript": "5.8.3",
-    "vite": "6.3.6",
-    "@vitejs/plugin-react": "4.5.2"
+    "vite": "6.4.6"
   }
 }

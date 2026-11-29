@@ -46,7 +46,7 @@ jobs:
         working-directory: apps/web
         run: |
           for v in VITE_API_URL VITE_OIDC_ISSUER VITE_OIDC_CLIENT VITE_OIDC_SCOPE VITE_COGNITO_LOGOUT_URL; do test -n "${!v}" || { echo "Missing $v"; exit 1; }; done
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
       - uses: aws-actions/configure-aws-credentials@v4
         with:
