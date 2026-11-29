@@ -29,12 +29,22 @@ management:
       exposure:
         include: health
 edusphere:
+  notification-delivery-enabled: ${NOTIFICATION_DELIVERY_ENABLED:false}
+  notification-email-sender: ${NOTIFICATION_EMAIL_SENDER:}
+  notification-sms-enabled: ${NOTIFICATION_SMS_ENABLED:false}
+  notification-poll-ms: ${NOTIFICATION_POLL_MS:30000}
+  invitation-user-pool: ${INVITATION_USER_POOL:}
+  invitation-region: ${INVITATION_REGION:ap-south-1}
   identity-mode: ${IDENTITY_MODE:oidc}
   cognito-clients: ${COGNITO_CLIENTS:}
   cognito-scope: ${COGNITO_SCOPE:}
   audience: ${OIDC_AUDIENCE:edusphere-api}
   platform-subject: ${PLATFORM_SUBJECT:disabled}
   allowed-origin: ${WEB_ORIGIN:http://localhost:5173}
+  document-storage: ${DOCUMENT_STORAGE:database}
+  document-bucket: ${DOCUMENT_BUCKET:}
+  document-region: ${DOCUMENT_REGION:ap-south-1}
+  document-bucket-owner: ${DOCUMENT_BUCKET_OWNER:}
   scanner-host: ${SCANNER_HOST:}
   scanner-port: ${SCANNER_PORT:3310}
   fee-merchant-tenant: ${FEE_MERCHANT_TENANT:}

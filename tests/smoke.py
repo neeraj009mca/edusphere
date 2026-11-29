@@ -34,6 +34,19 @@ a,b,t,p,st=(token(x) for x in ['admin-a','admin-b','teacher','parent','student']
 root='/api/v1'; suffix=uuid.uuid4().hex[:10]
 http(root+'/me/memberships',expected=401)
 http(root+'/me/memberships','invalid',expected=401)
+# Browser-origin CORS is an actual runtime contract, not a source-only assertion.
+def preflight(origin):
+ req=urllib.request.Request(API+root+'/me/memberships',method='OPTIONS',headers={'Origin':origin,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'authorization,content-type'})
+ try:
+  with urllib.request.urlopen(req,timeout=10) as r:return r.status,r.headers
+ except urllib.error.HTTPError as e:return e.code,e.headers
+status,headers=preflight('http://localhost:5173')
+check(status==200 and headers.get('Access-Control-Allow-Origin')=='http://localhost:5173' and 'GET' in headers.get('Access-Control-Allow-Methods','') and 'authorization' in headers.get('Access-Control-Allow-Headers','').lower(),'Browser preflight accepts configured web origin and bearer header')
+status,headers=preflight('https://untrusted.example.invalid')
+check(status==403 and headers.get('Access-Control-Allow-Origin') is None,'Untrusted browser origin rejected')
+req=urllib.request.Request(API+root+'/me/memberships',headers={'Origin':'http://localhost:5173','Authorization':'Bearer '+a})
+with urllib.request.urlopen(req,timeout=10) as r:check(r.status==200 and r.headers.get('Access-Control-Allow-Origin')=='http://localhost:5173','Authenticated cross-origin API request allowed')
+
 http(root+'/platform/tenants',a,'POST',{'name':'No','slug':'no-'+suffix,'adminSubject':subject(a)},403)
 def tenant(name,token_):return http(root+'/platform/tenants',op,'POST',{'name':name,'slug':name.lower().replace(' ','-')+'-'+suffix,'adminSubject':subject(token_)})['id']
 ta,tb=tenant('Test Alpha',a),tenant('Test Beta',b)
@@ -45,10 +58,26 @@ ca2=add(ta,a,'classes',{'schoolId':sa,'name':'Grade 6','academicYear':'2026-27'}
 student=lambda s,c,n:{'schoolId':s,'classId':c,'admissionNo':n,'name':'Synthetic '+n}
 x=add(ta,a,'students',student(sa,ca,'A01'));y=add(ta,a,'students',student(sa,ca2,'A02'));z=add(tb,b,'students',student(sb,cb,'B01'))
 http(path(ta,'students'),b,expected=403);http(path(tb,'students'),a,expected=403)
+http(path(str(uuid.uuid4()),'students'),a,expected=403)
 http(path(ta,'students'),a,'POST',student(sa,cb,'bad'),409)
 http(path(ta,'students'),a,'POST',student(sa,ca,'A01'),409)
 check({r['id'] for r in http(path(ta,'students'),a)}=={x,y},'Tenant A only sees its own students')
 http(path(ta,'students/'+z),a,'PUT',{'name':'forbidden'},404)
+# Bounded server-side directory search; no foreign tenant rows or wildcard expansion.
+directory=path(ta,'directory/students')
+page1=http(directory+'?limit=1',a)
+check(len(page1['rows'])==1 and page1['nextOffset']==1,'Server-side first page')
+page2=http(directory+'?limit=1&offset=1',a)
+check(len(page2['rows'])==1 and page2['nextOffset'] is None and page1['rows'][0]['id']!=page2['rows'][0]['id'],'Stable non-overlapping directory pages')
+check({r['id'] for r in page1['rows']+page2['rows']}=={x,y},'Directory returns all and only tenant students')
+check([r['id'] for r in http(directory+'?q=a01',a)['rows']]==[x],'Case-insensitive admission number search')
+check(not http(directory+'?q=%25',a)['rows'],'Search treats percent literally')
+check(not http(directory+'?q=B01',a)['rows'],'Foreign student is not searchable')
+http(directory,b,expected=403)
+http(directory+'?limit=101',a,expected=400)
+http(directory+'?offset=-1',a,expected=400)
+http(path(ta,'directory/staff'),a)
+
 for who,role in [(t,'TEACHER'),(p,'PARENT'),(st,'STUDENT')]:http(path(ta,'memberships'),a,'PUT',{'subject':subject(who),'role':role,'active':'true'})
 http(path(ta,'teacher-classes'),a,'POST',{'subject':subject(t),'classId':ca})
 for who in [p,st]:http(path(ta,'student-access'),a,'POST',{'subject':subject(who),'studentId':x})
@@ -66,6 +95,22 @@ invoice=add(ta,a,'invoices',{'studentId':x,'reference':'fee-1','amount':'10000',
 payment={'invoiceId':invoice,'reference':'receipt-1','amount':'4000'}
 first=http(path(ta,'payments'),a,'POST',payment);second=http(path(ta,'payments'),a,'POST',payment)
 check(first['id']==second['id'] and second['replayed'],'Payment retry is idempotent')
+# Parallel replays and mixed-tenant requests exercise real connection-pool/RLS isolation.
+from concurrent.futures import ThreadPoolExecutor
+def concurrent_request(args):
+ target,who,method,body=args
+ headers={'Accept':'application/json','Authorization':'Bearer '+who}
+ if body is not None:headers['Content-Type']='application/json'
+ req=urllib.request.Request(API+target,data=None if body is None else json.dumps(body).encode(),headers=headers,method=method)
+ try:
+  with urllib.request.urlopen(req,timeout=20) as res:return res.status,json.load(res)
+ except urllib.error.HTTPError as err:return err.code,None
+calls=[(path(ta,'payments'),a,'POST',payment) for _ in range(6)]+[(path(ta,'students'),b,'GET',None),(path(tb,'students'),a,'GET',None),(path(ta,'students'),a,'GET',None),(path(tb,'students'),b,'GET',None)]
+with ThreadPoolExecutor(max_workers=10) as pool:out=list(pool.map(concurrent_request,calls))
+check(all(code==200 and body['id']==first['id'] and body['replayed'] for code,body in out[:6]),'Concurrent replay returns one existing payment')
+check([code for code,_ in out[6:8]]==[403,403],'Concurrent cross-tenant access denied')
+check({row['id'] for row in out[8][1]}=={x,y} and {row['id'] for row in out[9][1]}=={z},'Concurrent authorized requests retain their tenant context')
+
 http(path(ta,'payments'),a,'POST',{**payment,'reference':'receipt-2','amount':'6001'},400)
 check(http(path(ta,'invoices'),a)[0]['paid']==4000,'Rejected overpayment leaves ledger unchanged')
 e=add(ta,a,'exams',{'classId':ca,'name':'Mathematics','maxMarks':'100'})
@@ -99,10 +144,38 @@ copy=add(ta,a,'library-copies',{'schoolId':sa,'title':'Synthetic textbook','acce
 loan={'copyId':copy,'studentId':x,'issuedOn':'2026-11-28','dueOn':'2026-12-05'}
 loan_id=add(ta,a,'library-loans',loan)
 http(path(ta,'library-loans'),a,'POST',loan,409)
+# Reservation and renewal state machine, with tenant and borrower constraints.
+from datetime import datetime, timedelta, timezone
+today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+reserve=path(ta,'library-reservations')
+reservation_body={'copyId':copy,'studentId':y,'expiresOn':str(today+timedelta(days=7))}
+http(reserve,p,expected=403)
+http(reserve,a,'POST',{**reservation_body,'studentId':z},404)
+http(reserve,a,'POST',{**reservation_body,'studentId':x},409)
+http(reserve,a,'POST',{**reservation_body,'expiresOn':str(today-timedelta(days=1))},400)
+renew_path=path(ta,'library-loans/'+loan_id+'/renew')
+http(renew_path,a,'POST',{'dueOn':'2026-12-04','reason':'Invalid renewal'},400)
+http(renew_path,a,'POST',{'dueOn':'2026-12-10','reason':'Synthetic extension'})
+reservation=http(reserve,a,'POST',reservation_body)['id']
+http(reserve,a,'POST',reservation_body,409)
+http(renew_path,a,'POST',{'dueOn':'2026-12-12','reason':'Competing reservation'},409)
+http(path(tb,'library-reservations/'+reservation+'/cancel'),b,'POST',{'reason':'Foreign'},404)
+check(http(reserve,a)[0]['state']=='HELD','Active library reservation retained')
+
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-27'},400)
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'})
 http(path(ta,'library-loans/'+loan_id+'/return'),a,'PUT',{'returnedOn':'2026-11-29'},409)
-check(http(path(ta,'library-copies'),a)[0]['available'],'Returned book available')
+check(not http(path(ta,'library-copies'),a)[0]['available'],'Returned reserved book unavailable to general borrowers')
+http(path(ta,'library-loans'),a,'POST',loan,409)
+reserved_loan=add(ta,a,'library-loans',{**loan,'studentId':y})
+check(http(reserve,a)[0]['state']=='FULFILLED','Issuing to reserved student fulfills reservation')
+http(path(ta,'library-loans/'+reserved_loan+'/return'),a,'PUT',{'returnedOn':'2026-11-29'})
+http(renew_path,a,'POST',{'dueOn':'2026-12-20','reason':'Returned loan'},409)
+reservation2=http(reserve,a,'POST',reservation_body)['id']
+http(reserve+'/'+reservation2+'/cancel',a,'POST',{'reason':'No longer needed'})
+http(reserve+'/'+reservation2+'/cancel',a,'POST',{'reason':'Replay'},409)
+check(any(r['id']==reservation2 and r['state']=='CANCELLED' for r in http(reserve,a)),'Cancellation retained in history')
+
 http(path(ta,'library-loans'),a,'POST',{**loan,'studentId':z},404)
 item=add(ta,a,'inventory',{'schoolId':sa,'name':'Pencils','sku':'P1'})
 move={'itemId':item,'delta':'20','reason':'Initial count'}
@@ -119,6 +192,28 @@ check(not http(path(ta,'portal'),st)['privacy_requests'],'Other linked user cann
 http(path(ta,'privacy-requests/'+pr+'/status'),a,'PUT',{'status':'RESOLVED'})
 check(http(path(ta,'portal'),p)['privacy_requests'][0]['status']=='RESOLVED','Requester sees resolution status')
 http(path(ta,'privacy-requests/'+pr+'/status'),p,'PUT',{'status':'IN_REVIEW'},403)
+# Tenant-wide retention hold is administrative, audited and does not delete records.
+holdPath=path(ta,'retention-holds')
+http(holdPath,p,expected=403)
+http(holdPath,b,expected=403)
+http(holdPath,a,'POST',{'reason':''},400)
+http(holdPath,a,'POST',{'reason':'Test hold','tenantId':tb},400)
+hold=http(holdPath,a,'POST',{'reason':'Synthetic preservation requirement'})['id']
+http(holdPath,a,'POST',{'reason':'Duplicate active hold'},409)
+check(len(http(holdPath,a))==1,'One active retention hold')
+check(not http(path(tb,'retention-holds'),b),'Retention hold isolated from other tenant')
+erase=add(ta,p,'privacy-requests',{'kind':'ERASURE','details':'Synthetic erasure request'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'IN_REVIEW'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'},409)
+http(holdPath+'/'+hold+'/release',p,'POST',{'reason':'Unauthorized'},403)
+http(path(tb,'retention-holds/'+hold+'/release'),b,'POST',{'reason':'Foreign tenant'},404)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':''},400)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Synthetic preservation ended'})
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Replay'},409)
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'})
+check(len(http(path(ta,'students'),a))==2,'Case status does not erase student records')
+check(http(holdPath,a)[0]['released_at'] is not None,'Retention hold history retained')
+
 http(root+'/platform/metrics',a,expected=403)
 check(http(root+'/platform/metrics',op)['total_tenants']>=2,'Operator aggregate tenant count')
 # v0.3 operations: permission, same-school links, capacity and transition checks.
@@ -137,6 +232,23 @@ resident=add(ta,a,'operations/hostel-allocations',{'roomId':room,'studentId':x,'
 http(path(ta,'operations/hostel-allocations'),a,'POST',{'roomId':room,'studentId':y,'startedOn':'2026-11-28'},409)
 http(path(ta,'operations/hostel-allocations/'+resident+'/close'),a,'PUT',{'endedOn':'2026-11-29'})
 staff=add(ta,a,'staff',{'schoolId':sa,'name':'Synthetic Staff','employeeNo':'P001'})
+leave_path=path(ta,'staff-leave')
+leave_body={'staffId':staff,'startsOn':'2026-12-01','endsOn':'2026-12-03','kind':'ANNUAL','reason':'Synthetic annual leave'}
+http(leave_path,p,expected=403)
+http(leave_path,a,'POST',{**leave_body,'endsOn':'2026-11-30'},400)
+http(leave_path,a,'POST',{**leave_body,'kind':'INVALID'},400)
+leave=http(leave_path,a,'POST',leave_body)['id']
+http(leave_path,a,'POST',{**leave_body,'startsOn':'2026-12-03','endsOn':'2026-12-04'},409)
+http(leave_path+'/'+leave+'/decision',p,'PUT',{'status':'APPROVED','reason':'Unauthorized'},403)
+http(path(tb,'staff-leave/'+leave+'/decision'),b,'PUT',{'status':'APPROVED','reason':'Foreign'},404)
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'APPROVED','reason':'Approved by school'})
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'REJECTED','reason':'Invalid transition'},409)
+http(leave_path+'/'+leave+'/decision',a,'PUT',{'status':'CANCELLED','reason':'Cancelled by school'})
+check(http(leave_path,a)[0]['status']=='CANCELLED','Leave state and history preserved')
+leave2=http(leave_path,a,'POST',leave_body)['id']
+http(leave_path+'/'+leave2+'/decision',a,'PUT',{'status':'REJECTED','reason':'Synthetic decision'})
+check(not http(path(tb,'staff-leave'),b),'Leave is tenant isolated')
+
 pay={'staffId':staff,'periodStart':'2026-11-01','grossMinor':'10000','deductionsMinor':'2000'}
 record=add(ta,a,'operations/payroll-records',pay)
 http(path(ta,'operations/payroll-records'),a,'POST',pay,409)
@@ -200,6 +312,9 @@ add(ta,a,'extended/transport-stops',{'routeId':route,'name':'Synthetic stop','se
 http(path(ta,'extended/transport-stops'),a,'POST',{'routeId':route,'name':'Duplicate stop','sequenceNo':'1'},409)
 imp={'kind':'STAFF','schoolId':sa,'reference':'import-1','rows':'I01\tSynthetic Staff 1\nI02\tSynthetic Staff 2'}
 http(path(ta,'imports/preview'),p,'POST',imp,403)
+for malformed in ['X\tName\t','\tX\tName','X\tName\n\n']:
+ http(path(ta,'imports/preview'),a,'POST',{**imp,'rows':malformed},400)
+ http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':malformed},400)
 preview=http(path(ta,'imports/preview'),a,'POST',imp)
 check(preview['valid'] and preview['rows']==2,'Staff import preview')
 http(path(ta,'imports/commit'),a,'POST',{**imp,'digest':'wrong'},409)
@@ -210,6 +325,21 @@ http(path(ta,'imports/commit'),a,'POST',{**imp,'rows':'I03\tChanged','digest':pr
 check(not http(path(ta,'imports/preview'),a,'POST',{**imp,'reference':'import-2'})['valid'],'Existing employee code detected')
 check(not http(path(tb,'extended/school-branding'),b),'Tenant B branding isolated')
 # In-app notifications and immutable plan history.
+# External delivery preferences are scoped to the authenticated recipient and default off.
+preferences=path(ta,'notifications/preferences')
+check(http(preferences,p)=={'EMAIL':False,'SMS':False,'PUSH':False},'All external channels default off')
+http(preferences,b,expected=403);http(path(tb,'notifications/preferences'),p,expected=403)
+http(preferences+'/FAX',p,'PUT',{'enabled':True},400)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':'true'},400)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True,'subject':subject(st)},400)
+http(preferences+'/EMAIL',p,'PUT',{},400)
+check(http(preferences+'/EMAIL',p,'PUT',{'enabled':True})=={'channel':'EMAIL','enabled':True},'Recipient opts in to own email preference')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True})
+check(http(preferences,p)=={'EMAIL':True,'SMS':False,'PUSH':False},'Only selected channel changes')
+check(http(preferences,st)=={'EMAIL':False,'SMS':False,'PUSH':False},'Other recipient preferences remain private and disabled')
+check(http(path(tb,'notifications/preferences'),b)=={'EMAIL':False,'SMS':False,'PUSH':False},'Other tenant preferences remain isolated')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':False})
+check(not http(preferences,p)['EMAIL'],'Recipient can opt out immediately')
 notice=add(ta,a,'announcements',{'title':'Synthetic announcement','body':'School update'})
 notices=http(path(ta,'notifications'),p)
 check({'HOMEWORK_FEEDBACK','ANNOUNCEMENT'}.issubset({r['kind'] for r in notices}),'Guardian sees own generic notifications')
@@ -221,6 +351,20 @@ check(next(r for r in http(path(ta,'notifications'),p) if r['id']==notification)
 absent={**att,'day':'2026-11-30','status':'ABSENT'}
 http(path(ta,'attendance'),t,'PUT',absent);http(path(ta,'attendance'),t,'PUT',absent)
 check(sum(r['kind']=='ABSENCE' for r in http(path(ta,'notifications'),p))==1,'Absence retry does not duplicate notification')
+# New opted-in notifications create an atomic delivery record, but CI never sends external messages.
+delivery=path(ta,'notifications/deliveries')
+check(not http(delivery,p),'No delivery history while opted out')
+http(preferences+'/EMAIL',p,'PUT',{'enabled':True})
+http(preferences+'/SMS',p,'PUT',{'enabled':True})
+add(ta,a,'announcements',{'title':'Synthetic queued notice','body':'Generic test'})
+queued=http(delivery,p)
+check(len(queued)==2 and {r['channel'] for r in queued}=={'EMAIL','SMS'} and all(r['state']=='PENDING' for r in queued),'Only opted-in channels queued atomically')
+check(not http(delivery,st),'Recipient delivery metadata isolated')
+http(delivery,b,expected=403)
+http(preferences+'/EMAIL',p,'PUT',{'enabled':False})
+check({r['channel']:r['state'] for r in http(delivery,p)}=={'EMAIL':'CANCELLED','SMS':'PENDING'},'Opt-out cancels queued channel')
+http(preferences+'/SMS',p,'PUT',{'enabled':False})
+check(all(r['state']=='CANCELLED' for r in http(delivery,p)),'All pending deliveries cancelled')
 plan={'code':'DEMO_'+suffix.upper(),'version':'1','name':'Synthetic plan','monthlyMinor':'99900','studentLimit':'10'}
 http(root+'/platform/plan-versions',a,'POST',plan,403)
 plan1=http(root+'/platform/plan-versions',op,'POST',plan)['id']
@@ -280,4 +424,147 @@ if os.environ.get('EDU_SKIP_RLS')!='1':
  lines=subprocess.check_output(cmd,text=True).splitlines();counts=[int(v) for v in lines if v.isdigit()];check(counts==[0,2,0,1,0],f'RLS fail closed and pooled context reset: {counts}')
  sql=f"BEGIN; SELECT set_config('edu.tenant','{ta}',true); INSERT INTO schools(tenant_id,id,name,code) VALUES('{tb}','{uuid.uuid4()}','forbidden','FORBIDDEN'); COMMIT;"
  r=subprocess.run(cmd[:-1]+[sql],text=True,capture_output=True);check(r.returncode!=0 and 'row-level security' in r.stderr,'RLS blocks cross-tenant direct inserts')
+ sql="SELECT count(*) FROM notification_preferences;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Preference table fails closed without tenant context')
+ sql="SELECT count(*) FROM retention_holds;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Retention holds fail closed without tenant context')
+
+# Dedicated admissions tenant; existing two-tenant baseline counts remain unchanged.
+tc=tenant('Test Gamma',a)
+sc=add(tc,a,'schools',{'name':'Gamma school','code':'G'})
+cc=add(tc,a,'classes',{'schoolId':sc,'name':'Grade 1','academicYear':'2026-27'})
+other=add(tc,a,'schools',{'name':'Other school','code':'OTHER'})
+other_class=add(tc,a,'classes',{'schoolId':other,'name':'Grade 1','academicYear':'2026-27'})
+archive=add(tc,a,'extended/academic-years',{'schoolId':sc,'label':'2000-01','startsOn':'2000-04-01','endsOn':'2001-03-31'})
+archived_class=add(tc,a,'classes',{'schoolId':sc,'name':'Archive','academicYear':'2000-01'})
+http(path(tc,'academic-years/'+archive+'/close'),a,'POST',{})
+admissions=path(tc,'admissions')
+app_body={'schoolId':sc,'reference':'ADM-1','name':'Synthetic Applicant'}
+http(admissions,b,expected=403)
+http(admissions,a,'POST',{**app_body,'schoolId':sb},404)
+application=http(admissions,a,'POST',app_body)['id']
+http(admissions,a,'POST',app_body,409)
+accept={'classId':cc,'admissionNo':'G01','reason':'Synthetic admission decision'}
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':cb},404)
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':other_class},404)
+http(admissions+'/'+application+'/accept',a,'POST',{**accept,'classId':archived_class},409)
+check(not http(path(tc,'students'),a),'Failed admissions do not create student records')
+accepted=http(admissions+'/'+application+'/accept',a,'POST',accept)
+http(admissions+'/'+application+'/accept',a,'POST',accept,409)
+check(http(path(tc,'students'),a)[0]['id']==accepted['studentId'],'Admission creates exactly one student')
+check(http(admissions,a)[0]['status']=='ACCEPTED','Accepted application retained')
+check(http(admissions+'?limit=1',a)[0]['decision_reason']==accept['reason'],'Admission decision reason retrievable')
+http(admissions+'?offset=-1',a,expected=400)
+second_app=http(admissions,a,'POST',{**app_body,'reference':'ADM-2'})['id']
+http(admissions+'/'+second_app+'/accept',a,'POST',accept,409)
+check(any(r['id']==second_app and r['status']=='PENDING' for r in http(admissions,a)),'Conflicting admission number rolls back decision')
+http(root+'/platform/tenants/'+tc+'/plan-assignments',op,'POST',{'planId':plan2,'reference':'gamma-limit'})
+http(admissions+'/'+second_app+'/accept',a,'POST',{**accept,'admissionNo':'G02'},409)
+http(admissions+'/'+second_app+'/decision',a,'PUT',{'status':'REJECTED','reason':'Synthetic decision'})
+http(admissions+'/'+second_app+'/accept',a,'POST',{**accept,'admissionNo':'G02'},409)
+third_app=http(admissions,a,'POST',{**app_body,'reference':'ADM-3'})['id']
+http(admissions+'/'+third_app+'/decision',a,'PUT',{'status':'WITHDRAWN','reason':'Applicant withdrew'})
+check(len(http(path(tc,'students'),a))==1,'Rejected and withdrawn applications do not enroll students')
+check(not http(path(tb,'admissions'),b),'Other tenant cannot see admission applications')
+if os.environ.get('EDU_SKIP_RLS')!='1':
+ sql="SELECT count(*) FROM admission_applications;"
+ check(subprocess.check_output(cmd[:-1]+[sql],text=True).strip()=='0','Admissions fail closed without tenant context')
+# School-scoped delegated directory permissions do not grant admin rights.
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'true'})
+# Tenant plan is at capacity; use staff records in both schools to verify school isolation.
+staff_g=add(tc,a,'staff',{'schoolId':sc,'name':'Synthetic Gamma Staff','employeeNo':'G-STAFF'})
+staff_o=add(tc,a,'staff',{'schoolId':other,'name':'Synthetic Other Staff','employeeNo':'O-STAFF'})
+access=path(tc,'school-access')
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/roles',t,'POST',{'name':'Forbidden','permission':'STAFF_DIRECTORY_READ'},403)
+http(access+'/roles',a,'POST',{'name':'Escalation','permission':'ADMIN'},400)
+roleid=http(access+'/roles',a,'POST',{'name':'School staff viewer','permission':'STAFF_DIRECTORY_READ'})['id']
+grant_body={'roleId':roleid,'schoolId':sc,'subject':subject(t)}
+http(access+'/grants',a,'POST',{**grant_body,'schoolId':sb},404)
+http(access+'/grants',t,'POST',grant_body,403)
+grantid=http(access+'/grants',a,'POST',grant_body)['id']
+http(access+'/grants',a,'POST',grant_body,409)
+check([r['id'] for r in http(path(tc,'directory/staff'),t)['rows']]==[staff_g],'Delegation limited to granted school')
+check(not http(path(tc,'directory/staff?q=O-STAFF'),t)['rows'],'Other school staff excluded from search')
+http(path(tc,'directory/students'),t,expected=403)
+http(path(tc,'staff'),t,expected=403)
+http(path(tc,'staff'),t,'POST',{'schoolId':sc,'name':'Forbidden','employeeNo':'NO'},403)
+http(access+'/grants/'+grantid+'/revoke',a,'POST',{})
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/grants/'+grantid+'/revoke',a,'POST',{},409)
+grantid=http(access+'/grants',a,'POST',grant_body)['id']
+http(access+'/roles/'+roleid+'/disable',a,'POST',{})
+http(path(tc,'directory/staff'),t,expected=403)
+http(access+'/grants',a,'POST',grant_body,404)
+check(not http(path(tb,'school-access/roles'),b),'Custom role isolation')
+# Billing administration: approval is separate from payment-provider credentials.
+merchant=path(tc,'merchant-onboarding')
+http(merchant,b,expected=403)
+http(merchant,a,'POST',{'accountReference':'acct_demo','evidenceReference':'case-1','secret':'forbidden'},400)
+mid=http(merchant,a,'POST',{'accountReference':'acct_demo','evidenceReference':'case-1'})['id']
+http(merchant,a,'POST',{'accountReference':'acct_second','evidenceReference':'case-2'},409)
+review=root+'/platform/tenants/'+tc+'/merchant-onboarding/'+mid
+http(review,a,'PUT',{'status':'APPROVED','reason':'Unauthorized'},403)
+http(review,op,'PUT',{'status':'APPROVED','reason':'Synthetic reviewed evidence'})
+check(http(merchant,a)[0]['status']=='APPROVED','Merchant approval retained')
+http(review,op,'PUT',{'status':'APPROVED','reason':'Replay'},409)
+http(review,op,'PUT',{'status':'REVOKED','reason':'Synthetic revocation'})
+check(not http(path(tb,'merchant-onboarding'),b),'Merchant records tenant isolated')
+periods=root+'/platform/tenants/'+tc+'/subscription/periods'
+period={'planId':plan2,'startsOn':'2026-01-01','graceDays':'7','reference':'period-1'}
+http(periods,a,'POST',period,403)
+http(periods,op,'POST',{**period,'graceDays':'31'},400)
+pid=http(periods,op,'POST',period)['id']
+check(http(periods,op,'POST',period)['replayed'],'Billing period creation idempotent')
+http(periods,op,'POST',{**period,'startsOn':'2026-01-02'},409)
+http(periods,op,'POST',{**period,'startsOn':'2026-01-15','reference':'overlap'},409)
+http(periods,op,'POST',{**period,'startsOn':'2026-02-01','reference':'period-2'})
+check(len(http(path(tc,'subscription/periods'),a))==2,'Non-overlapping monthly periods retained')
+check(all(r['status']=='EXPIRED' and r['receipt_id'] is None for r in http(path(tc,'subscription/periods'),a)),'Unpaid historical periods expire without inventing receipts')
+http(periods+'/'+pid+'/allocate',op,'POST',{'receiptId':str(uuid.uuid4())},404)
+http(path(tc,'subscription/periods'),b,expected=403)
+check(not http(path(tb,'subscription/periods'),b),'Billing periods isolated')
+# Managed invitations are tenant scoped and provider execution is fail closed in local CI.
+invite=path(tc,'identity-invitations')
+invitation={'email':'synthetic@example.invalid','role':'TEACHER','evidenceReference':'approved-case-1'}
+http(invite,b,expected=403)
+http(invite,t,expected=403)
+http(invite,a,'POST',{**invitation,'role':'ADMIN'},400)
+http(invite,a,'POST',{**invitation,'email':'invalid'},400)
+iid=http(invite,a,'POST',invitation)['id']
+http(invite,a,'POST',{**invitation,'email':'SYNTHETIC@example.invalid'},409)
+send=root+'/platform/tenants/'+tc+'/identity-invitations/'+iid+'/send'
+http(send,a,'POST',{},403)
+http(send,op,'POST',{},503)
+check(http(invite,a)[0]['state']=='PENDING','Disabled provider never provisions a membership')
+check(not http(path(tb,'identity-invitations'),b),'Invitation data tenant isolated')
+http(invite+'/'+iid+'/cancel',a,'POST',{})
+http(invite+'/'+iid+'/cancel',a,'POST',{},409)
+check(http(invite,a)[0]['state']=='CANCELLED','Invitation cancellation retained')
+# Deactivation permanently revokes delegated school grants.
+r2=http(access+'/roles',a,'POST',{'name':'Deactivation test','permission':'STAFF_DIRECTORY_READ'})['id']
+http(access+'/grants',a,'POST',{'roleId':r2,'schoolId':sc,'subject':subject(t)})
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'false'})
+http(path(tc,'memberships'),a,'PUT',{'subject':subject(t),'role':'TEACHER','active':'true'})
+http(path(tc,'directory/staff'),t,expected=403)
+# All logical tables are explicitly catalogued and tenant-filtered.
+catalog=path(tc,'export/catalog')
+http(catalog,b,expected=403);http(catalog,t,expected=403)
+datasets={r['resource']:r for r in http(catalog,a)['datasets']}
+check(len(datasets)==61,'Complete logical export dataset catalog')
+check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
+export=path(tc,'export/records')
+check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
+check({r['id'] for r in http(export+'/subscription-plan-versions',a)['rows']}=={plan2},'Only referenced global plan versions exported')
+check(all(r['tenant_id']==tc for r in http(export+'/memberships',a)['rows']),'Non-RLS membership table explicitly filtered')
+check(not http(path(tb,'export/records/identity-invitations'),b)['rows'],'Other tenant invitation data excluded')
+http(export+'/students',b,expected=403);http(export+'/students',t,expected=403)
+http(export+'/students?limit=1001',a,expected=400);http(export+'/students?offset=-1',a,expected=400)
+http(export+'/students?offset=100001',a,expected=400)
+http(export+'/unknown',a,expected=404)
+first_page=http(export+'/audit-events?limit=1',a)
+check(first_page['nextOffset']==1 and first_page['through'] is not None,'Audit export snapshot boundary supplied')
+second_page=http(export+'/audit-events?limit=1&offset=1&through='+str(first_page['through']),a)
+check(second_page['rows'][0]['id']!=first_page['rows'][0]['id'] and second_page['through']==first_page['through'],'Audit continuation excludes later export events')
+http(export+'/audit-events?offset=1',a,expected=400)
 print(f'Integration suite: {passed} assertions passed')

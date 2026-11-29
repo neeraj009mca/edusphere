@@ -1,0 +1,56 @@
+name: Approved sandbox deployment
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm reviewed sandbox deployment and associated AWS costs
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: edusphere-sandbox-release
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/develop' && inputs.confirm == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: sandbox
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+      API_TASK_FAMILY: ${{ vars.API_TASK_FAMILY }}
+      MIGRATION_TASK_FAMILY: ${{ vars.MIGRATION_TASK_FAMILY }}
+      ECS_NETWORK_JSON: ${{ vars.ECS_NETWORK_JSON }}
+      SANDBOX_DESIRED_COUNT: ${{ vars.SANDBOX_DESIRED_COUNT }}
+      WEB_BUCKET: ${{ vars.WEB_BUCKET }}
+      WEB_DISTRIBUTION_ID: ${{ vars.WEB_DISTRIBUTION_ID }}
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
+      VITE_OIDC_CLIENT: ${{ vars.VITE_OIDC_CLIENT }}
+      VITE_OIDC_SCOPE: ${{ vars.VITE_OIDC_SCOPE }}
+      VITE_COGNITO_LOGOUT_URL: ${{ vars.VITE_COGNITO_LOGOUT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build reviewed web assets
+        working-directory: apps/web
+        run: |
+          for v in VITE_API_URL VITE_OIDC_ISSUER VITE_OIDC_CLIENT VITE_OIDC_SCOPE VITE_COGNITO_LOGOUT_URL; do test -n "${!v}" || { echo "Missing $v"; exit 1; }; done
+          npm install --no-audit --no-fund
+          npm run build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_SANDBOX_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Migrate and release to sandbox
+        run: bash scripts/deploy-sandbox.sh

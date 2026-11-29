@@ -36,6 +36,9 @@ jobs:
           curl -fsS http://localhost:5173 >/dev/null
           cp ../../tests/browser.mjs ./browser.mjs
           node browser.mjs
+      - name: Verify disposable PostgreSQL backup and restore
+        run: EDU_DISPOSABLE_BACKUP_TEST=1 bash tests/backup_restore.sh
+        timeout-minutes: 5
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -85,3 +88,4 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
       - run: terraform init -backend=false
       - run: terraform validate
+      - run: bash -n ../../scripts/deploy-sandbox.sh

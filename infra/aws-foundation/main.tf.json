@@ -1,10 +1,16 @@
 {
   "terraform": {
-    "required_version": ">= 1.6.0",
+    "required_version": ">= 1.10.0",
     "required_providers": {
       "aws": {
         "source": "hashicorp/aws",
         "version": "~> 6.0"
+      }
+    },
+    "backend": {
+      "s3": {
+        "encrypt": true,
+        "use_lockfile": true
       }
     }
   },
@@ -29,7 +35,7 @@
       "description": "Unique lowercase deployment name (max 24 chars).",
       "validation": {
         "condition": "${can(regex(\"^[a-z][a-z0-9-]{2,23}$\", var.name))}",
-        "error_message": "Use 3\u201324 lowercase letters, digits or hyphens."
+        "error_message": "Use 3–24 lowercase letters, digits or hyphens."
       }
     },
     "web_origin": {

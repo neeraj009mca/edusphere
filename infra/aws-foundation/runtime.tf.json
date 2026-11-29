@@ -1,0 +1,753 @@
+{
+  "variable": {
+    "runtime_enabled": {
+      "type": "bool",
+      "default": false
+    },
+    "api_image": {
+      "type": "string",
+      "default": ""
+    },
+    "scanner_image": {
+      "type": "string",
+      "default": ""
+    },
+    "api_certificate_arn": {
+      "type": "string",
+      "default": ""
+    },
+    "web_certificate_arn": {
+      "type": "string",
+      "default": ""
+    },
+    "app_db_secret_arn": {
+      "type": "string",
+      "default": ""
+    },
+    "migration_db_secret_arn": {
+      "type": "string",
+      "default": ""
+    },
+    "platform_subject": {
+      "type": "string",
+      "default": "disabled"
+    },
+    "runtime_desired_count": {
+      "type": "number",
+      "default": 0,
+      "validation": {
+        "condition": "${var.runtime_desired_count >= 0 && var.runtime_desired_count <= 10 && floor(var.runtime_desired_count) == var.runtime_desired_count}",
+        "error_message": "Desired count must be an integer from 0 to 10."
+      }
+    },
+    "github_oidc_provider_arn": {
+      "type": "string",
+      "default": ""
+    },
+    "github_repository": {
+      "type": "string",
+      "default": "neeraj009mca/edusphere"
+    },
+    "alarm_topic_arn": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "data": {
+    "aws_cloudfront_cache_policy": {
+      "disabled": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "Managed-CachingDisabled"
+      }
+    }
+  },
+  "locals": {
+    "api_containers": [
+      {
+        "name": "api",
+        "image": "${var.api_image}",
+        "essential": true,
+        "memory": 2048,
+        "portMappings": [
+          {
+            "containerPort": 8080,
+            "protocol": "tcp"
+          }
+        ],
+        "dependsOn": [
+          {
+            "containerName": "scanner",
+            "condition": "HEALTHY"
+          }
+        ],
+        "environment": [
+          {
+            "name": "DB_URL",
+            "value": "${\"jdbc:postgresql://${aws_db_instance.main.address}:5432/edusphere?sslmode=verify-full&sslrootcert=/app/rds-ca.pem\"}"
+          },
+          {
+            "name": "DB_USER",
+            "value": "edu_app"
+          },
+          {
+            "name": "FLYWAY_ENABLED",
+            "value": "false"
+          },
+          {
+            "name": "IDENTITY_MODE",
+            "value": "cognito"
+          },
+          {
+            "name": "OIDC_ISSUER",
+            "value": "${\"https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.main.id}\"}"
+          },
+          {
+            "name": "OIDC_JWKS",
+            "value": "${\"https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.main.id}/.well-known/jwks.json\"}"
+          },
+          {
+            "name": "COGNITO_CLIENTS",
+            "value": "${join(\",\",[aws_cognito_user_pool_client.web.id,aws_cognito_user_pool_client.mobile.id])}"
+          },
+          {
+            "name": "COGNITO_SCOPE",
+            "value": "${\"${aws_cognito_resource_server.api.identifier}/access\"}"
+          },
+          {
+            "name": "WEB_ORIGIN",
+            "value": "${var.web_origin}"
+          },
+          {
+            "name": "PLATFORM_SUBJECT",
+            "value": "${var.platform_subject}"
+          },
+          {
+            "name": "DOCUMENT_STORAGE",
+            "value": "s3"
+          },
+          {
+            "name": "DOCUMENT_BUCKET",
+            "value": "${aws_s3_bucket.documents.id}"
+          },
+          {
+            "name": "DOCUMENT_BUCKET_OWNER",
+            "value": "${data.aws_caller_identity.current.account_id}"
+          },
+          {
+            "name": "DOCUMENT_REGION",
+            "value": "${var.region}"
+          },
+          {
+            "name": "SCANNER_HOST",
+            "value": "127.0.0.1"
+          },
+          {
+            "name": "SCANNER_PORT",
+            "value": "3310"
+          },
+          {
+            "name": "INVITATION_USER_POOL",
+            "value": "${aws_cognito_user_pool.main.id}"
+          },
+          {
+            "name": "INVITATION_REGION",
+            "value": "${var.region}"
+          },
+          {
+            "name": "NOTIFICATION_DELIVERY_ENABLED",
+            "value": "false"
+          }
+        ],
+        "secrets": [
+          {
+            "name": "DB_PASSWORD",
+            "valueFrom": "${var.app_db_secret_arn}"
+          }
+        ],
+        "logConfiguration": {
+          "logDriver": "awslogs",
+          "options": {
+            "awslogs-group": "${aws_cloudwatch_log_group.runtime[0].name}",
+            "awslogs-region": "${var.region}",
+            "awslogs-stream-prefix": "api"
+          }
+        }
+      },
+      {
+        "name": "scanner",
+        "image": "${var.scanner_image}",
+        "essential": true,
+        "memory": 4096,
+        "healthCheck": {
+          "command": [
+            "CMD-SHELL",
+            "clamdscan --ping 1 >/dev/null 2>&1 || exit 1"
+          ],
+          "interval": 30,
+          "timeout": 10,
+          "retries": 3,
+          "startPeriod": 180
+        },
+        "logConfiguration": {
+          "logDriver": "awslogs",
+          "options": {
+            "awslogs-group": "${aws_cloudwatch_log_group.runtime[0].name}",
+            "awslogs-region": "${var.region}",
+            "awslogs-stream-prefix": "scanner"
+          }
+        }
+      }
+    ],
+    "migration_containers": [
+      {
+        "name": "migration",
+        "image": "${var.api_image}",
+        "essential": true,
+        "environment": [
+          {
+            "name": "MIGRATION_ONLY",
+            "value": "true"
+          },
+          {
+            "name": "DB_URL",
+            "value": "${\"jdbc:postgresql://${aws_db_instance.main.address}:5432/edusphere?sslmode=verify-full&sslrootcert=/app/rds-ca.pem\"}"
+          },
+          {
+            "name": "MIGRATION_USER",
+            "value": "edu_owner"
+          }
+        ],
+        "secrets": [
+          {
+            "name": "MIGRATION_PASSWORD",
+            "valueFrom": "${var.migration_db_secret_arn}"
+          }
+        ],
+        "logConfiguration": {
+          "logDriver": "awslogs",
+          "options": {
+            "awslogs-group": "${aws_cloudwatch_log_group.runtime[0].name}",
+            "awslogs-region": "${var.region}",
+            "awslogs-stream-prefix": "migration"
+          }
+        }
+      }
+    ]
+  },
+  "resource": {
+    "aws_internet_gateway": {
+      "runtime": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "vpc_id": "${aws_vpc.main.id}",
+        "tags": {
+          "Name": "${\"${var.name}-igw\"}"
+        }
+      }
+    },
+    "aws_subnet": {
+      "public": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "vpc_id": "${aws_vpc.main.id}",
+        "cidr_block": "${cidrsubnet(aws_vpc.main.cidr_block, 8, count.index+100)}",
+        "availability_zone": "${data.aws_availability_zones.available.names[count.index]}",
+        "map_public_ip_on_launch": false,
+        "tags": {
+          "Name": "${\"${var.name}-public-${count.index+1}\"}"
+        }
+      }
+    },
+    "aws_route_table": {
+      "public": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "vpc_id": "${aws_vpc.main.id}"
+      },
+      "private_runtime": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_route": {
+      "public_default": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "route_table_id": "${aws_route_table.public[0].id}",
+        "destination_cidr_block": "0.0.0.0/0",
+        "gateway_id": "${aws_internet_gateway.runtime[0].id}"
+      },
+      "private_default": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "route_table_id": "${aws_route_table.private_runtime[count.index].id}",
+        "destination_cidr_block": "0.0.0.0/0",
+        "nat_gateway_id": "${aws_nat_gateway.runtime[count.index].id}"
+      }
+    },
+    "aws_route_table_association": {
+      "public": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "subnet_id": "${aws_subnet.public[count.index].id}",
+        "route_table_id": "${aws_route_table.public[0].id}"
+      },
+      "private_runtime": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "subnet_id": "${aws_subnet.private[count.index].id}",
+        "route_table_id": "${aws_route_table.private_runtime[count.index].id}"
+      }
+    },
+    "aws_eip": {
+      "nat": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "domain": "vpc",
+        "depends_on": [
+          "aws_internet_gateway.runtime"
+        ]
+      }
+    },
+    "aws_nat_gateway": {
+      "runtime": {
+        "count": "${var.runtime_enabled ? 2 : 0}",
+        "allocation_id": "${aws_eip.nat[count.index].id}",
+        "subnet_id": "${aws_subnet.public[count.index].id}",
+        "depends_on": [
+          "aws_route.public_default",
+          "aws_route_table_association.public"
+        ]
+      }
+    },
+    "aws_security_group": {
+      "alb": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-alb\"}",
+        "description": "Public HTTPS ingress only",
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_vpc_security_group_ingress_rule": {
+      "alb_https": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "security_group_id": "${aws_security_group.alb[0].id}",
+        "cidr_ipv4": "0.0.0.0/0",
+        "ip_protocol": "tcp",
+        "from_port": 443,
+        "to_port": 443
+      },
+      "app_alb": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "security_group_id": "${aws_security_group.application.id}",
+        "referenced_security_group_id": "${aws_security_group.alb[0].id}",
+        "ip_protocol": "tcp",
+        "from_port": 8080,
+        "to_port": 8080
+      }
+    },
+    "aws_vpc_security_group_egress_rule": {
+      "alb_api": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "security_group_id": "${aws_security_group.alb[0].id}",
+        "referenced_security_group_id": "${aws_security_group.application.id}",
+        "ip_protocol": "tcp",
+        "from_port": 8080,
+        "to_port": 8080
+      },
+      "app_https": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "security_group_id": "${aws_security_group.application.id}",
+        "cidr_ipv4": "0.0.0.0/0",
+        "ip_protocol": "tcp",
+        "from_port": 443,
+        "to_port": 443
+      }
+    },
+    "aws_lb": {
+      "api": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-api\"}",
+        "internal": false,
+        "load_balancer_type": "application",
+        "security_groups": [
+          "${aws_security_group.alb[0].id}"
+        ],
+        "subnets": "${aws_subnet.public[*].id}",
+        "drop_invalid_header_fields": true
+      }
+    },
+    "aws_lb_target_group": {
+      "api": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-api\"}",
+        "port": 8080,
+        "protocol": "HTTP",
+        "target_type": "ip",
+        "vpc_id": "${aws_vpc.main.id}",
+        "health_check": {
+          "path": "/actuator/health",
+          "matcher": "200",
+          "interval": 30,
+          "healthy_threshold": 2,
+          "unhealthy_threshold": 3
+        },
+        "deregistration_delay": 30
+      }
+    },
+    "aws_lb_listener": {
+      "https": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "load_balancer_arn": "${aws_lb.api[0].arn}",
+        "port": 443,
+        "protocol": "HTTPS",
+        "ssl_policy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+        "certificate_arn": "${var.api_certificate_arn}",
+        "default_action": {
+          "type": "forward",
+          "target_group_arn": "${aws_lb_target_group.api[0].arn}"
+        }
+      }
+    },
+    "aws_cloudwatch_log_group": {
+      "runtime": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"/ecs/${var.name}\"}",
+        "retention_in_days": 30
+      }
+    },
+    "aws_iam_role": {
+      "execution": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-execution\"}",
+        "assume_role_policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Service=\"ecs-tasks.amazonaws.com\"},Action=\"sts:AssumeRole\"}]})}"
+      },
+      "application": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-application\"}",
+        "assume_role_policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Service=\"ecs-tasks.amazonaws.com\"},Action=\"sts:AssumeRole\"}]})}"
+      },
+      "migration": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-migration\"}",
+        "assume_role_policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Service=\"ecs-tasks.amazonaws.com\"},Action=\"sts:AssumeRole\"}]})}"
+      },
+      "migration_execution": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-migration-execution\"}",
+        "assume_role_policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Service=\"ecs-tasks.amazonaws.com\"},Action=\"sts:AssumeRole\"}]})}"
+      },
+      "github_sandbox": {
+        "count": "${var.runtime_enabled && var.github_oidc_provider_arn!=\"\" ? 1 : 0}",
+        "name": "${\"${var.name}-github-sandbox\"}",
+        "assume_role_policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Federated=var.github_oidc_provider_arn},Action=\"sts:AssumeRoleWithWebIdentity\",Condition={StringEquals={\"token.actions.githubusercontent.com:aud\"=\"sts.amazonaws.com\",\"token.actions.githubusercontent.com:sub\"=\"repo:${var.github_repository}:environment:sandbox\"}}}]})}"
+      }
+    },
+    "aws_iam_role_policy_attachment": {
+      "execution_managed": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "role": "${aws_iam_role.execution[0].name}",
+        "policy_arn": "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      },
+      "migration_execution_managed": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "role": "${aws_iam_role.migration_execution[0].name}",
+        "policy_arn": "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      }
+    },
+    "aws_iam_role_policy": {
+      "execution_secrets": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "role": "${aws_iam_role.execution[0].id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Action=[\"secretsmanager:GetSecretValue\"],Resource=[var.app_db_secret_arn]}]})}"
+      },
+      "migration_secret": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "role": "${aws_iam_role.migration_execution[0].id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Action=[\"secretsmanager:GetSecretValue\"],Resource=[var.migration_db_secret_arn]}]})}"
+      },
+      "application": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "role": "${aws_iam_role.application[0].id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Action=[\"s3:PutObject\"],Resource=[\"${aws_s3_bucket.documents.arn}/quarantine/*\",\"${aws_s3_bucket.documents.arn}/released/*\"]},{Effect=\"Allow\",Action=[\"s3:GetObjectVersion\"],Resource=[\"${aws_s3_bucket.documents.arn}/released/*\"]},{Effect=\"Allow\",Action=[\"kms:GenerateDataKey\",\"kms:Decrypt\"],Resource=\"*\",Condition={StringEquals={\"kms:ViaService\"=\"s3.${var.region}.amazonaws.com\"},StringLike={\"kms:EncryptionContext:aws:s3:arn\"=[aws_s3_bucket.documents.arn,\"${aws_s3_bucket.documents.arn}/*\"]}}},{Effect=\"Allow\",Action=[\"cognito-idp:AdminCreateUser\",\"cognito-idp:AdminGetUser\"],Resource=aws_cognito_user_pool.main.arn}]})}"
+      },
+      "github_sandbox": {
+        "count": "${var.runtime_enabled && var.github_oidc_provider_arn!=\"\" ? 1 : 0}",
+        "role": "${aws_iam_role.github_sandbox[0].id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Action=\"ecr:GetAuthorizationToken\",Resource=\"*\"},{Effect=\"Allow\",Action=[\"ecr:BatchCheckLayerAvailability\",\"ecr:InitiateLayerUpload\",\"ecr:UploadLayerPart\",\"ecr:CompleteLayerUpload\",\"ecr:PutImage\",\"ecr:DescribeImages\"],Resource=aws_ecr_repository.api.arn},{Effect=\"Allow\",Action=[\"ecs:DescribeTaskDefinition\",\"ecs:RegisterTaskDefinition\"],Resource=\"*\"},{Effect=\"Allow\",Action=[\"ecs:UpdateService\",\"ecs:DescribeServices\"],Resource=aws_ecs_service.api[0].id},{Effect=\"Allow\",Action=[\"ecs:RunTask\"],Resource=\"${aws_ecs_task_definition.migration[0].arn_without_revision}:*\",Condition={ArnEquals={\"ecs:cluster\"=aws_ecs_cluster.runtime[0].arn}}},{Effect=\"Allow\",Action=[\"ecs:DescribeTasks\"],Resource=\"arn:aws:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:task/${aws_ecs_cluster.runtime[0].name}/*\"},{Effect=\"Allow\",Action=\"iam:PassRole\",Resource=[aws_iam_role.execution[0].arn,aws_iam_role.application[0].arn,aws_iam_role.migration_execution[0].arn,aws_iam_role.migration[0].arn],Condition={StringEquals={\"iam:PassedToService\"=\"ecs-tasks.amazonaws.com\"}}},{Effect=\"Allow\",Action=[\"s3:ListBucket\",\"s3:GetBucketLocation\"],Resource=aws_s3_bucket.web[0].arn},{Effect=\"Allow\",Action=[\"s3:PutObject\",\"s3:GetObject\"],Resource=\"${aws_s3_bucket.web[0].arn}/*\"},{Effect=\"Allow\",Action=\"cloudfront:CreateInvalidation\",Resource=aws_cloudfront_distribution.web[0].arn}]})}"
+      }
+    },
+    "aws_ecs_cluster": {
+      "runtime": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-runtime\"}",
+        "setting": {
+          "name": "containerInsights",
+          "value": "enabled"
+        }
+      }
+    },
+    "aws_ecs_task_definition": {
+      "api": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "family": "${\"${var.name}-api\"}",
+        "network_mode": "awsvpc",
+        "requires_compatibilities": [
+          "FARGATE"
+        ],
+        "cpu": "2048",
+        "memory": "8192",
+        "execution_role_arn": "${aws_iam_role.execution[0].arn}",
+        "task_role_arn": "${aws_iam_role.application[0].arn}",
+        "container_definitions": "${jsonencode(local.api_containers)}",
+        "lifecycle": {
+          "precondition": {
+            "condition": "${can(regex(\"@sha256:[0-9a-f]{64}$\",var.api_image)) && can(regex(\"@sha256:[0-9a-f]{64}$\",var.scanner_image)) && var.api_certificate_arn!=\"\" && var.web_certificate_arn!=\"\" && var.app_db_secret_arn!=\"\" && var.migration_db_secret_arn!=\"\" && var.app_db_secret_arn!=var.migration_db_secret_arn && var.platform_subject!=\"disabled\" && var.platform_subject!=\"\"}",
+            "error_message": "Runtime requires digest-pinned API/scanner images, certificates, distinct DB secret ARNs and operator subject."
+          }
+        }
+      },
+      "migration": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "family": "${\"${var.name}-migration\"}",
+        "network_mode": "awsvpc",
+        "requires_compatibilities": [
+          "FARGATE"
+        ],
+        "cpu": "512",
+        "memory": "1024",
+        "execution_role_arn": "${aws_iam_role.migration_execution[0].arn}",
+        "task_role_arn": "${aws_iam_role.migration[0].arn}",
+        "container_definitions": "${jsonencode(local.migration_containers)}"
+      }
+    },
+    "aws_ecs_service": {
+      "api": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-api\"}",
+        "cluster": "${aws_ecs_cluster.runtime[0].id}",
+        "task_definition": "${aws_ecs_task_definition.api[0].arn}",
+        "desired_count": "${var.runtime_desired_count}",
+        "launch_type": "FARGATE",
+        "network_configuration": {
+          "subnets": "${aws_subnet.private[*].id}",
+          "security_groups": [
+            "${aws_security_group.application.id}"
+          ],
+          "assign_public_ip": false
+        },
+        "load_balancer": {
+          "target_group_arn": "${aws_lb_target_group.api[0].arn}",
+          "container_name": "api",
+          "container_port": 8080
+        },
+        "health_check_grace_period_seconds": 300,
+        "deployment_circuit_breaker": {
+          "enable": true,
+          "rollback": true
+        },
+        "depends_on": [
+          "aws_lb_listener.https",
+          "aws_route.private_default",
+          "aws_route_table_association.private_runtime"
+        ],
+        "lifecycle": {
+          "ignore_changes": [
+            "task_definition",
+            "desired_count"
+          ]
+        }
+      }
+    },
+    "aws_s3_bucket": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${\"${var.name}-${data.aws_caller_identity.current.account_id}-${var.region}-web\"}",
+        "force_destroy": false
+      }
+    },
+    "aws_s3_bucket_public_access_block": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${aws_s3_bucket.web[0].id}",
+        "block_public_acls": true,
+        "block_public_policy": true,
+        "ignore_public_acls": true,
+        "restrict_public_buckets": true
+      }
+    },
+    "aws_s3_bucket_ownership_controls": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${aws_s3_bucket.web[0].id}",
+        "rule": {
+          "object_ownership": "BucketOwnerEnforced"
+        }
+      }
+    },
+    "aws_s3_bucket_versioning": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${aws_s3_bucket.web[0].id}",
+        "versioning_configuration": {
+          "status": "Enabled"
+        }
+      }
+    },
+    "aws_s3_bucket_server_side_encryption_configuration": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${aws_s3_bucket.web[0].id}",
+        "rule": {
+          "apply_server_side_encryption_by_default": {
+            "sse_algorithm": "AES256"
+          }
+        }
+      }
+    },
+    "aws_cloudfront_origin_access_control": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-web\"}",
+        "origin_access_control_origin_type": "s3",
+        "signing_behavior": "always",
+        "signing_protocol": "sigv4"
+      }
+    },
+    "aws_cloudfront_distribution": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "enabled": true,
+        "is_ipv6_enabled": true,
+        "default_root_object": "index.html",
+        "aliases": [
+          "${trimprefix(var.web_origin,\"https://\")}"
+        ],
+        "origin": {
+          "domain_name": "${aws_s3_bucket.web[0].bucket_regional_domain_name}",
+          "origin_id": "web",
+          "origin_access_control_id": "${aws_cloudfront_origin_access_control.web[0].id}"
+        },
+        "default_cache_behavior": {
+          "target_origin_id": "web",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": [
+            "GET",
+            "HEAD",
+            "OPTIONS"
+          ],
+          "cached_methods": [
+            "GET",
+            "HEAD"
+          ],
+          "compress": true,
+          "cache_policy_id": "${data.aws_cloudfront_cache_policy.disabled[0].id}",
+          "response_headers_policy_id": "${aws_cloudfront_response_headers_policy.web[0].id}"
+        },
+        "restrictions": {
+          "geo_restriction": {
+            "restriction_type": "none"
+          }
+        },
+        "viewer_certificate": {
+          "acm_certificate_arn": "${var.web_certificate_arn}",
+          "ssl_support_method": "sni-only",
+          "minimum_protocol_version": "TLSv1.2_2021"
+        },
+        "price_class": "PriceClass_200"
+      }
+    },
+    "aws_cloudfront_response_headers_policy": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "name": "${\"${var.name}-headers\"}",
+        "security_headers_config": {
+          "content_type_options": {
+            "override": true
+          },
+          "frame_options": {
+            "frame_option": "DENY",
+            "override": true
+          },
+          "referrer_policy": {
+            "referrer_policy": "no-referrer",
+            "override": true
+          },
+          "strict_transport_security": {
+            "access_control_max_age_sec": 31536000,
+            "include_subdomains": false,
+            "preload": false,
+            "override": true
+          }
+        }
+      }
+    },
+    "aws_s3_bucket_policy": {
+      "web": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "bucket": "${aws_s3_bucket.web[0].id}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={Service=\"cloudfront.amazonaws.com\"},Action=\"s3:GetObject\",Resource=\"${aws_s3_bucket.web[0].arn}/*\",Condition={StringEquals={\"AWS:SourceArn\"=aws_cloudfront_distribution.web[0].arn}}},{Effect=\"Deny\",Principal=\"*\",Action=\"s3:*\",Resource=[aws_s3_bucket.web[0].arn,\"${aws_s3_bucket.web[0].arn}/*\"],Condition={Bool={\"aws:SecureTransport\"=\"false\"}}}]})}",
+        "depends_on": [
+          "aws_s3_bucket_public_access_block.web"
+        ]
+      }
+    },
+    "aws_cloudwatch_metric_alarm": {
+      "target_errors": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "alarm_name": "${\"${var.name}-target_errors\"}",
+        "namespace": "AWS/ApplicationELB",
+        "metric_name": "HTTPCode_Target_5XX_Count",
+        "dimensions": {
+          "LoadBalancer": "${aws_lb.api[0].arn_suffix}",
+          "TargetGroup": "${aws_lb_target_group.api[0].arn_suffix}"
+        },
+        "statistic": "Sum",
+        "period": 60,
+        "evaluation_periods": 3,
+        "threshold": 5,
+        "comparison_operator": "GreaterThanOrEqualToThreshold",
+        "treat_missing_data": "notBreaching",
+        "alarm_actions": "${var.alarm_topic_arn==\"\" ? [] : [var.alarm_topic_arn]}"
+      },
+      "unhealthy": {
+        "count": "${var.runtime_enabled ? 1 : 0}",
+        "alarm_name": "${\"${var.name}-unhealthy\"}",
+        "namespace": "AWS/ApplicationELB",
+        "metric_name": "UnHealthyHostCount",
+        "dimensions": {
+          "LoadBalancer": "${aws_lb.api[0].arn_suffix}",
+          "TargetGroup": "${aws_lb_target_group.api[0].arn_suffix}"
+        },
+        "statistic": "Maximum",
+        "period": 60,
+        "evaluation_periods": 3,
+        "threshold": 1,
+        "comparison_operator": "GreaterThanOrEqualToThreshold",
+        "treat_missing_data": "notBreaching",
+        "alarm_actions": "${var.alarm_topic_arn==\"\" ? [] : [var.alarm_topic_arn]}"
+      }
+    }
+  },
+  "output": {
+    "api_alb_dns": {
+      "value": "${try(aws_lb.api[0].dns_name,null)}"
+    },
+    "web_cdn_domain": {
+      "value": "${try(aws_cloudfront_distribution.web[0].domain_name,null)}"
+    },
+    "web_bucket": {
+      "value": "${try(aws_s3_bucket.web[0].id,null)}"
+    },
+    "web_distribution_id": {
+      "value": "${try(aws_cloudfront_distribution.web[0].id,null)}"
+    },
+    "ecs_cluster": {
+      "value": "${try(aws_ecs_cluster.runtime[0].name,null)}"
+    },
+    "ecs_service": {
+      "value": "${try(aws_ecs_service.api[0].name,null)}"
+    },
+    "api_task_family": {
+      "value": "${try(aws_ecs_task_definition.api[0].family,null)}"
+    },
+    "migration_task_family": {
+      "value": "${try(aws_ecs_task_definition.migration[0].family,null)}"
+    },
+    "github_sandbox_role": {
+      "value": "${try(aws_iam_role.github_sandbox[0].arn,null)}"
+    }
+  }
+}

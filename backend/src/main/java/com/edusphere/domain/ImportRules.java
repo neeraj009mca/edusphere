@@ -7,7 +7,10 @@ public final class ImportRules {
  public record Entry(String code,String name){}
  public static List<Entry> parse(String text){
   if(text==null||text.length()>100000||text.isBlank())throw new IllegalArgumentException("Invalid import size");
-  String[] lines=text.strip().split("\\R",-1);if(lines.length>500)throw new IllegalArgumentException("Limit 500 rows");
+  // Remove only one terminal record separator, never a tab or an empty field.
+  // A second terminal newline is an empty record and must be rejected.
+  String normalized=text.replaceFirst("\\R\\z", "");
+  String[] lines=normalized.split("\\R",-1);if(lines.length>500)throw new IllegalArgumentException("Limit 500 rows");
   List<Entry> out=new ArrayList<>();Set<String> seen=new HashSet<>();
   for(int i=0;i<lines.length;i++){
    String[] cells=lines[i].split("\\t",-1);if(cells.length!=2)throw new IllegalArgumentException("Row "+(i+1)+": expected code, tab, name");

@@ -1,0 +1,2 @@
+# Delegated directory access
+Custom named roles currently carry one allowlisted read capability, scoped to an explicit school and active teacher membership. Only tenant administrators manage roles and grants. Revocation and disabling are immediate; no delegated access to mutation or legacy admin APIs. This is not yet the full branch-level authorization matrix. Grants should be reviewed on membership change; disable or revoke obsolete grants before reactivation. No identity-provider roles are changed.
