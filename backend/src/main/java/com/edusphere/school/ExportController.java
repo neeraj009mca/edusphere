@@ -1,0 +1,114 @@
+package com.edusphere.school;
+import com.edusphere.tenancy.TenantService;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.*;
+
+@RestController
+@RequestMapping("/api/v1/t/{tenant}/export")
+public class ExportController {
+ private final JdbcTemplate db;private final TenantService scope;
+ private record Dataset(String table,String columns,String order,String filter,int tenantArgs){}
+ private static final Map<String,Dataset> DATASETS=build();
+ private static void add(Map<String,Dataset> out,Dataset d){out.put(d.table().replace('_','-'),d);}
+ private static Map<String,Dataset> build(){
+  var out=new LinkedHashMap<String,Dataset>();
+  add(out,new Dataset("tenants","id,name,slug,status,student_limit","id","id=?",1));
+  add(out,new Dataset("memberships","tenant_id,subject,role,active","subject","tenant_id=?",1));
+  add(out,new Dataset("schools","tenant_id,id,name,code","id","tenant_id=?",1));
+  add(out,new Dataset("classes","tenant_id,id,school_id,name,academic_year","id","tenant_id=?",1));
+  add(out,new Dataset("students","tenant_id,id,school_id,class_id,admission_no,name,active","id","tenant_id=?",1));
+  add(out,new Dataset("staff","tenant_id,id,school_id,name,employee_no","id","tenant_id=?",1));
+  add(out,new Dataset("student_access","tenant_id,subject,student_id","subject,student_id","tenant_id=?",1));
+  add(out,new Dataset("teacher_classes","tenant_id,subject,class_id","subject,class_id","tenant_id=?",1));
+  add(out,new Dataset("attendance","tenant_id,student_id,day,status","student_id,day","tenant_id=?",1));
+  add(out,new Dataset("invoices","tenant_id,id,student_id,reference,amount,paid,due_date","id","tenant_id=?",1));
+  add(out,new Dataset("payments","tenant_id,id,invoice_id,reference,amount,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("exams","tenant_id,id,class_id,name,max_marks,published","id","tenant_id=?",1));
+  add(out,new Dataset("marks","tenant_id,exam_id,student_id,earned","exam_id,student_id","tenant_id=?",1));
+  add(out,new Dataset("homework","tenant_id,id,class_id,title,body,due_date","id","tenant_id=?",1));
+  add(out,new Dataset("announcements","tenant_id,id,title,body,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("audit_events","tenant_id,id,actor,action,target_id,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("branches","tenant_id,id,school_id,name,code","id","tenant_id=?",1));
+  add(out,new Dataset("subjects","tenant_id,id,school_id,name,code","id","tenant_id=?",1));
+  add(out,new Dataset("timetable_entries","tenant_id,id,school_id,class_id,subject_id,teacher_subject,weekday,starts_at,ends_at","id","tenant_id=?",1));
+  add(out,new Dataset("library_copies","tenant_id,id,school_id,title,accession_no","id","tenant_id=?",1));
+  add(out,new Dataset("library_loans","tenant_id,id,school_id,copy_id,student_id,issued_on,due_on,returned_on","id","tenant_id=?",1));
+  add(out,new Dataset("inventory_items","tenant_id,id,school_id,name,sku,quantity","id","tenant_id=?",1));
+  add(out,new Dataset("inventory_movements","tenant_id,id,item_id,delta,reason,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("fee_structures","tenant_id,id,class_id,name,amount","id","tenant_id=?",1));
+  add(out,new Dataset("privacy_requests","tenant_id,id,subject,kind,details,status,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("transport_routes","tenant_id,id,school_id,name,route_code","id","tenant_id=?",1));
+  add(out,new Dataset("transport_vehicles","tenant_id,id,school_id,route_id,registration,capacity","id","tenant_id=?",1));
+  add(out,new Dataset("transport_allocations","tenant_id,id,school_id,vehicle_id,student_id,started_on,ended_on","id","tenant_id=?",1));
+  add(out,new Dataset("hostel_rooms","tenant_id,id,school_id,building,room_no,capacity","id","tenant_id=?",1));
+  add(out,new Dataset("hostel_allocations","tenant_id,id,school_id,room_id,student_id,started_on,ended_on","id","tenant_id=?",1));
+  add(out,new Dataset("payroll_records","tenant_id,id,staff_id,period_start,gross_minor,deductions_minor,net_minor,status,payment_reference","id","tenant_id=?",1));
+  add(out,new Dataset("attendance_corrections","tenant_id,id,student_id,day,old_status,new_status,reason,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("school_branding","tenant_id,school_id,display_name,accent","school_id","tenant_id=?",1));
+  add(out,new Dataset("academic_years","tenant_id,id,school_id,label,starts_on,ends_on,closed_at,closed_by","id","tenant_id=?",1));
+  add(out,new Dataset("period_attendance","tenant_id,id,student_id,class_id,day,period,status,actor","id","tenant_id=?",1));
+  add(out,new Dataset("homework_submissions","tenant_id,id,homework_id,student_id,body,submitted_at,feedback,reviewed_at,reviewed_by","id","tenant_id=?",1));
+  add(out,new Dataset("offline_refunds","tenant_id,id,payment_id,reference,amount,reason,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("processing_records","tenant_id,id,student_id,notice_version,purpose,basis,evidence_reference,guardian_verified,actor,created_at,withdrawn_at,withdrawn_by","id","tenant_id=?",1));
+  add(out,new Dataset("transport_stops","tenant_id,id,route_id,name,sequence_no","id","tenant_id=?",1));
+  add(out,new Dataset("import_batches","tenant_id,id,reference,digest,kind,row_count,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("subscription_plan_versions","id,code,version,name,monthly_minor,student_limit,created_at","id","id in (select plan_id from tenant_plan_assignments where tenant_id=? union select plan_id from subscription_receipts where tenant_id=? union select plan_id from subscription_periods where tenant_id=? union select plan_id from hosted_checkouts where tenant_id=? and plan_id is not null)",4));
+  add(out,new Dataset("tenant_plan_assignments","tenant_id,id,plan_id,actor,reference,assigned_at","id","tenant_id=?",1));
+  add(out,new Dataset("user_notifications","tenant_id,id,subject,kind,created_at,read_at","id","tenant_id=?",1));
+  add(out,new Dataset("student_transitions","tenant_id,id,school_id,student_id,old_class_id,new_class_id,effective_on,reason,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("support_grants","tenant_id,id,operator_subject,reason,requested_at,approved_by,expires_at,revoked_at","id","tenant_id=?",1));
+  add(out,new Dataset("closure_requests","tenant_id,id,reason,requested_by,requested_at,approved_by,approved_at","id","tenant_id=?",1));
+  add(out,new Dataset("student_documents","tenant_id,id,student_id,filename,digest,uploaded_by,created_at,storage_mode","id","tenant_id=?",1));
+  add(out,new Dataset("hosted_checkouts","tenant_id,id,kind,invoice_id,plan_id,amount,provider_link,provider_payment,status,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("subscription_receipts","tenant_id,id,checkout_id,plan_id,amount,paid_at","id","tenant_id=?",1));
+  add(out,new Dataset("notification_preferences","tenant_id,subject,channel,enabled,updated_at","subject,channel","tenant_id=?",1));
+  add(out,new Dataset("retention_holds","tenant_id,id,reason,created_by,created_at,released_by,release_reason,released_at","id","tenant_id=?",1));
+  add(out,new Dataset("staff_leave","tenant_id,id,staff_id,starts_on,ends_on,kind,reason,status,created_by,created_at,decided_by,decision_reason,decided_at","id","tenant_id=?",1));
+  add(out,new Dataset("library_reservations","tenant_id,id,school_id,copy_id,student_id,expires_on,state,created_by,created_at,changed_by,changed_at,change_reason","id","tenant_id=?",1));
+  add(out,new Dataset("library_renewals","tenant_id,id,loan_id,old_due_on,new_due_on,reason,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("admission_applications","tenant_id,id,school_id,reference,name,status,student_id,created_by,created_at,decided_by,decision_reason,decided_at","id","tenant_id=?",1));
+  add(out,new Dataset("school_access_roles","tenant_id,id,name,permission,active,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("school_access_grants","tenant_id,id,role_id,school_id,subject,created_by,created_at,revoked_at,revoked_by","id","tenant_id=?",1));
+  add(out,new Dataset("merchant_onboarding","tenant_id,id,provider,account_reference,evidence_reference,status,requested_by,requested_at,reviewed_by,review_reason,reviewed_at","id","tenant_id=?",1));
+  add(out,new Dataset("subscription_periods","tenant_id,id,plan_id,starts_on,ends_on,grace_until,amount_minor,reference,receipt_id,allocated_by,allocated_at,created_by,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("identity_invitations","tenant_id,id,email,role,evidence_ref,state,requested_by,requested_at,reviewed_by,reviewed_at,provider_subject","id","tenant_id=?",1));
+  add(out,new Dataset("notification_deliveries","tenant_id,id,notification_id,subject,channel,state,attempts,next_attempt,claimed_at,finished_at,provider_reference,created_at","id","tenant_id=?",1));
+  return Collections.unmodifiableMap(out);
+ }
+ public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
+ private static List<Object> args(Dataset d,UUID t){return new ArrayList<>(Collections.nCopies(d.tenantArgs(),t));}
+ @GetMapping("/catalog") public Object catalog(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant){
+  return scope.inTenant(tenant,j.getSubject(),true,()->{
+   var catalog=new ArrayList<Map<String,Object>>();
+   DATASETS.forEach((key,d)->catalog.add(Map.of("resource",key,"columns",List.of(d.columns().split(",")),"rows",db.queryForObject("select count(*) from "+d.table()+" where "+d.filter(),Long.class,args(d,tenant).toArray()))));
+   scope.audit(tenant,j.getSubject(),"EXPORT_CATALOG_READ",tenant);
+   return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of("tenant",tenant,"datasets",catalog,"scope","Tenant-scoped logical records; document bytes via authorized document downloads; payment URLs and object versions excluded. Not a point-in-time backup."));
+  });
+ }
+ @GetMapping("/records/{resource}") public Object records(@AuthenticationPrincipal Jwt j,@PathVariable UUID tenant,@PathVariable String resource,@RequestParam(defaultValue="100") int limit,@RequestParam(defaultValue="0") long offset,@RequestParam(required=false) Long through){
+  return scope.inTenant(tenant,j.getSubject(),true,()->{
+   Dataset d=DATASETS.get(resource);if(d==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Unknown export resource");
+   boolean audit="audit-events".equals(resource);
+   if(limit<1||limit>1000||offset<0||offset>Long.MAX_VALUE-1001||(through!=null&&(!audit||through<0)))throw new IllegalArgumentException("Invalid export pagination");
+   Long bound=through;
+   if(audit){
+    if(offset>0&&bound==null)throw new IllegalArgumentException("Audit continuation requires through");
+    long latest=db.queryForObject("select coalesce(max(id),0) from audit_events where tenant_id=?",Long.class,tenant);
+    if(bound==null)bound=latest;else if(bound>latest)throw new IllegalArgumentException("Invalid audit boundary");
+   }
+   var parameters=args(d,tenant);String filter=d.filter();
+   if(audit){filter+=" and id<=?";parameters.add(bound);}
+   parameters.add(limit+1);parameters.add(offset);
+   var rows=db.queryForList("select "+d.columns()+" from "+d.table()+" where "+filter+" order by "+d.order()+" limit ? offset ?",parameters.toArray());
+   boolean more=rows.size()>limit;Map<String,Object> result=new LinkedHashMap<>();
+   result.put("tenant",tenant);result.put("resource",resource);result.put("rows",more?rows.subList(0,limit):rows);result.put("nextOffset",more?offset+limit:null);result.put("through",bound);
+   scope.audit(tenant,j.getSubject(),"EXPORT_RECORDS_"+d.table().toUpperCase(Locale.ROOT),tenant);
+   return ResponseEntity.ok().header("Cache-Control","no-store").body(result);
+  });
+ }
+}
