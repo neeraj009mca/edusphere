@@ -133,6 +133,28 @@ check(not http(path(ta,'portal'),st)['privacy_requests'],'Other linked user cann
 http(path(ta,'privacy-requests/'+pr+'/status'),a,'PUT',{'status':'RESOLVED'})
 check(http(path(ta,'portal'),p)['privacy_requests'][0]['status']=='RESOLVED','Requester sees resolution status')
 http(path(ta,'privacy-requests/'+pr+'/status'),p,'PUT',{'status':'IN_REVIEW'},403)
+# Tenant-wide retention hold is administrative, audited and does not delete records.
+holdPath=path(ta,'retention-holds')
+http(holdPath,p,expected=403)
+http(holdPath,b,expected=403)
+http(holdPath,a,'POST',{'reason':''},400)
+http(holdPath,a,'POST',{'reason':'Test hold','tenantId':tb},400)
+hold=http(holdPath,a,'POST',{'reason':'Synthetic preservation requirement'})['id']
+http(holdPath,a,'POST',{'reason':'Duplicate active hold'},409)
+check(len(http(holdPath,a))==1,'One active retention hold')
+check(not http(path(tb,'retention-holds'),b),'Retention hold isolated from other tenant')
+erase=add(ta,p,'privacy-requests',{'kind':'ERASURE','details':'Synthetic erasure request'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'IN_REVIEW'})
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'},409)
+http(holdPath+'/'+hold+'/release',p,'POST',{'reason':'Unauthorized'},403)
+http(path(tb,'retention-holds/'+hold+'/release'),b,'POST',{'reason':'Foreign tenant'},404)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':''},400)
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Synthetic preservation ended'})
+http(holdPath+'/'+hold+'/release',a,'POST',{'reason':'Replay'},409)
+http(path(ta,'privacy-requests/'+erase+'/status'),a,'PUT',{'status':'RESOLVED'})
+check(len(http(path(ta,'students'),a))==2,'Case status does not erase student records')
+check(http(holdPath,a)[0]['released_at'] is not None,'Retention hold history retained')
+
 http(root+'/platform/metrics',a,expected=403)
 check(http(root+'/platform/metrics',op)['total_tenants']>=2,'Operator aggregate tenant count')
 # v0.3 operations: permission, same-school links, capacity and transition checks.
