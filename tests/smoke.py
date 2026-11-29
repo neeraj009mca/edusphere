@@ -798,11 +798,29 @@ check(http(path(td,'inventory'),a)[0]['quantity']==12,'Purchase receiving update
 check(http(advanced+'/purchase-orders',a)[0]['total_minor']==3000 and http(advanced+'/purchase-orders',a)[0]['movement_id'],'Purchase receipt links immutable stock movement')
 for resource in ['driver-assignments','transport-stop-assignments','hostel-reservations','hostel-fee-charges','library-fines','suppliers','purchase-orders']:
  check(not http(path(tb,'advanced-operations/'+resource),b),'Advanced operation tenant isolated '+resource)
+# Reviewed monthly batch billing, using the existing ledger.
+billing=path(td,'fee-billing')
+structure=add(td,a,'fee-structures',{'classId':cd,'name':'Monthly tuition','amount':'15000'})
+charge={'feeStructureId':structure,'periodStart':str(today.replace(day=1)),'dueDate':str(today+timedelta(days=7))}
+http(billing+'/preview',b,'POST',charge,403)
+http(billing+'/preview',a,'POST',{**charge,'feeStructureId':str(uuid.uuid4())},404)
+preview=http(billing+'/preview',a,'POST',charge)
+check(preview['studentCount']==2 and preview['totalMinor']==30000,'Monthly preview exact roster and amount')
+commit={**charge,'digest':preview['digest'],'confirmed':'true'}
+http(billing+'/commit',a,'POST',{**commit,'confirmed':'false'},400)
+http(billing+'/commit',a,'POST',{**commit,'digest':'0'*64},409)
+run=http(billing+'/commit',a,'POST',commit)
+check(run['studentCount']==2 and not run['replayed'],'Monthly batch creates two invoices')
+check(http(billing+'/commit',a,'POST',commit)['id']==run['id'],'Exact batch retry is idempotent')
+http(billing+'/commit',a,'POST',{**commit,'dueDate':str(today+timedelta(days=8))},409)
+http(billing+'/preview',a,'POST',charge,409)
+check(len([r for r in http(path(td,'invoices'),a) if r['reference'].startswith('FEE-')])==2,'No duplicate generated invoices')
+check(not http(path(tb,'fee-billing'),b),'Batch billing tenant isolation')
 # All logical tables are explicitly catalogued and tenant-filtered.
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==79,'Complete logical export dataset catalog')
+check(len(datasets)==81,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')

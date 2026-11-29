@@ -23,3 +23,5 @@ Managed logout source is added in the GitHub import update, with 12 passing new 
 
 ## Commercial extension increments
 School engagement V22 implements school calendar, student leave approval, class-scoped parent-teacher appointments and a read-only student overview. See [school engagement](school-engagement.md). Remaining commercial work includes white-label logo/domains, feature entitlements, role dashboards, student profile extensions and data import, fee automation, certificates, admission CRM, accounting, timetable automation, native apps/notifications, front office, GPS/device integrations, SaaS billing and optional AI. Provider credentials, legal review, deployment and verified commercial acceptance are separate gates. No issue closure is implied.
+
+V23 adds administrator-reviewed monthly fee billing with roster digest, immutable run history, atomic invoice generation and exact replay. See [monthly fee billing](monthly-fee-billing.md). Scheduled generation, concession/discount policies, installment schedules and tax receipts remain outstanding.
