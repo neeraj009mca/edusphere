@@ -63,3 +63,12 @@ test('uncertain publish is not automatically replayed',async()=>{const original=
 const {tenantQueryPath,studentReportPath}=require(process.env.EDU_CLIENT_JS);
 test('encode report year without relaxing resource validation',()=>{assert.equal(studentReportPath(id,id,'2026-27 & test','json'),`/t/${id}/reports/students/${id}/report-card?academicYear=2026-27+%26+test&format=json`);assert.throws(()=>tenantPath(id,'reports?format=json'));assert.throws(()=>studentReportPath(id,'../bad','2026-27'));assert.throws(()=>studentReportPath(id,id,' '))});
 test('query encoding does not create a second parameter',()=>assert.equal(tenantQueryPath(id,'grading/schemes',{offset:'1&limit=99'}),`/t/${id}/grading/schemes?offset=1%26limit%3D99`));
+
+const {readableAccent,activeAppearance}=require(process.env.EDU_CLIENT_JS);
+test('school accents are CSS-safe and readable on white-text controls',()=>{
+ assert.equal(readableAccent('url(evil)'),'#3155a6');
+ const l=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+ for(const input of ['#ffffff','#ffff00','#00ff00','#ff0000','#001122','#3155a6']){const color=readableAccent(input);assert.match(color,/^#[0-9a-f]{6}$/);assert.ok(1.05/(l(color)+.05)>=4.5)}
+ assert.equal(readableAccent('#001122'),'#001122');
+});
+test('appearance defaults to sole school; multi-school selection must be explicit',()=>{const a={school_id:'a'},b={school_id:'b'};assert.equal(activeAppearance([a],''),a);assert.equal(activeAppearance([a,b],''),undefined);assert.equal(activeAppearance([a,b],'b'),b);assert.equal(activeAppearance([],'b'),undefined)});
