@@ -78,6 +78,11 @@ jobs:
         working-directory: apps/web
       - run: npm ci --no-audit --no-fund && npx expo install --check && npm run typecheck
         working-directory: apps/mobile
+      - name: Bundle Android and iOS JavaScript with locked mobile dependencies
+        working-directory: apps/mobile
+        run: |
+          npx expo export --platform android --output-dir /tmp/edusphere-android-export
+          npx expo export --platform ios --output-dir /tmp/edusphere-ios-export
       - run: |
           PATH="$(pwd)/apps/web/node_modules/.bin:$PATH" ./scripts/check-local.sh
       - uses: actions/upload-artifact@v4
@@ -126,69 +131,3 @@ jobs:
           path: apps/${{ matrix.app }}/audit.json
           if-no-files-found: error
 
-  remediation-lock-capture:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Resolve reviewed web Vite patch
-        working-directory: apps/web
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-dev --save-exact vite@6.4.6
-      - name: Align mobile dependencies with audited Expo SDK release
-        working-directory: apps/mobile
-        run: |
-          set -euo pipefail
-          archive="$(npm pack expo@58.1.0 --ignore-scripts --silent)"
-          tar -xOzf "$archive" package/bundledNativeModules.json > /tmp/expo-matrix.json
-          rm "$archive"
-          node <<'JS'
-          const fs = require('fs');
-          const matrix = require('/tmp/expo-matrix.json');
-          const p = require('./package.json');
-          p.dependencies.expo = '58.1.0';
-          for (const name of Object.keys(p.dependencies)) {
-            if (name === 'expo') continue;
-            if (!matrix[name]) throw Error('No SDK compatibility entry for ' + name);
-            p.dependencies[name] = matrix[name];
-          }
-          for (const name of Object.keys(p.devDependencies)) {
-            if (matrix[name]) p.devDependencies[name] = matrix[name];
-          }
-          p.devDependencies['@types/react'] = '~19.3.0';
-          p.devDependencies.typescript = '~6.0.3';
-          console.log(JSON.stringify({dependencies:p.dependencies,devDependencies:p.devDependencies}));
-          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
-          JS
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm ci --no-audit --no-fund
-          npx expo install --check
-          npm run typecheck
-          npx expo export --platform android --output-dir /tmp/edusphere-android-export
-          npx expo export --platform ios --output-dir /tmp/edusphere-ios-export
-      - name: Audit candidate dependency graph
-        run: |
-          for app in web mobile; do
-            (cd apps/$app && npm audit --json --audit-level=high > /tmp/$app-candidate-audit.json) || true
-            node -e 'const a=require("/tmp/"+process.argv[1]+"-candidate-audit.json"); if(!a.metadata||a.error)process.exit(1);console.log(JSON.stringify({app:process.argv[1],counts:a.metadata.vulnerabilities,issues:Object.values(a.vulnerabilities||{}).map(v=>({name:v.name,severity:v.severity,fixAvailable:v.fixAvailable,nodes:v.nodes}))}))' "$app"
-          done
-      - name: Transfer candidate public manifests and lockfiles
-        run: |
-          python3 - <<'PY'
-          import base64, hashlib, json, pathlib, urllib.parse
-          for path in ['apps/web/package.json','apps/web/package-lock.json','apps/mobile/package.json','apps/mobile/package-lock.json']:
-              raw=pathlib.Path(path).read_bytes()
-              doc=json.loads(raw)
-              for pkg in doc.get('packages',{}).values():
-                  url=pkg.get('resolved')
-                  if url:
-                      p=urllib.parse.urlparse(url)
-                      assert p.scheme=='https' and p.hostname=='registry.npmjs.org' and not p.username and not p.password and not p.query
-              sha=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
-              encoded=base64.b64encode(raw).decode()
-              parts=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
-              for i,part in enumerate(parts):
-                  print(f'LOCKCAP|{path}|{sha}|{i}|{len(parts)}|{part}')
-          PY
