@@ -17,6 +17,18 @@ try{
  await page.getByRole('option',{name:/Test Beta/}).waitFor({state:'attached'});
  await page.getByRole('heading',{name:'Attendance today'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Operator view'}).count(),0);
+ // Enterprise audit explorer uses server-side filters and preserves empty/error states.
+ await page.getByRole('button',{name:'Audit',exact:true}).click();
+ await page.getByRole('heading',{name:'Audit explorer',exact:true}).waitFor();
+ await page.getByRole('region',{name:'Audit explorer',exact:true}).locator('tbody td').first().waitFor();
+ await page.getByLabel('Action (exact)').fill('NO_SUCH_AUDIT_EVENT');
+ await page.getByRole('button',{name:'Search audit history',exact:true}).click();
+ await page.getByText('No audit events match these filters.',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Export this page (CSV)',exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'Clear filters',exact:true}).click();
+ await page.getByRole('region',{name:'Audit explorer',exact:true}).locator('tbody td').first().waitFor();
+ await page.getByRole('button',{name:'Dashboard',exact:true}).click();
+ await page.getByRole('heading',{name:'Attendance today'}).waitFor();
  await page.getByRole('button',{name:'Dark mode'}).click();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await page.getByRole('button',{name:'Light mode'}).click();

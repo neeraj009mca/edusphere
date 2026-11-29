@@ -871,3 +871,22 @@ for resource in datasets:
 
 add(tb,b,'fee-structures',{'classId':cb,'name':'Browser monthly tuition','amount':'12500'})
 print(f'Integration suite: {passed} assertions passed')
+
+# Search the full audit history with admin authorization and stable keysets.
+audit_search=path(tc,'audit-search')
+http(audit_search,b,expected=403);http(audit_search,t,expected=403)
+search_page=http(audit_search+'?limit=1',a)
+check(len(search_page['rows'])==1 and isinstance(search_page['rows'][0]['id'],str),'Audit IDs use lossless decimal strings')
+check(search_page['nextBefore'] and search_page['through'],'Audit search supplies continuation boundary')
+continuation={'limit':1,'before':search_page['nextBefore'],'through':search_page['through']}
+next_search=http(audit_search+'?'+urllib.parse.urlencode(continuation),a)
+check(int(next_search['rows'][0]['id'])<int(search_page['rows'][0]['id']),'Audit keyset excludes previously returned events')
+check(next_search['through']==search_page['through'],'Audit boundary stable across pages')
+event=search_page['rows'][0]
+filtered=http(audit_search+'?'+urllib.parse.urlencode({'actor':event['actor'],'action':event['action'],'target':event['target_id']}),a)
+check(filtered['rows'] and all(r['actor']==event['actor'] and r['action']==event['action'] and r['target_id']==event['target_id'] for r in filtered['rows']),'Audit filters applied together')
+check(not http(audit_search+'?actor='+urllib.parse.quote("' OR 1=1 --"),a)['rows'],'Audit actor filter is parameterized')
+check(not http(audit_search+'?from=2000-01-01&to=2000-01-01',a)['rows'],'Audit date range enforced')
+for query in ['limit=0','limit=101','before=1','before=2&through=1','through=-1','through=9223372036854775808','from=2026-02-02&to=2026-02-01','target=invalid']:
+ http(audit_search+'?'+query,a,expected=400)
+print(f'Integration suite including audit search: {passed} assertions passed')
