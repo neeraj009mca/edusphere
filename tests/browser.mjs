@@ -37,16 +37,16 @@ try{
  await page.getByLabel('Brand initials',{exact:true}).fill('BA');
  await page.getByLabel('School motto',{exact:true}).fill('Learning together');
  assert.equal(await page.locator('.theme-card').count(),12);
- await page.getByLabel('Theme palette',{exact:true}).selectOption('#146c94');
+ await page.getByRole('combobox',{name:'Theme palette',exact:true}).selectOption('#146c94');
  await page.getByRole('button',{name:'Use color #146c94',pressed:true}).waitFor();
- await page.getByLabel('Accent theme',{exact:true}).selectOption('#a13d4e');
+ await page.getByRole('combobox',{name:'Accent theme',exact:true}).selectOption('#a13d4e');
  assert.equal(await page.getByLabel('Accent color (custom hex)',{exact:true}).inputValue(),'#a13d4e');
  await page.getByRole('button',{name:'Use color #6d439c'}).click();
  await page.getByRole('button',{name:'Use color #6d439c',pressed:true}).waitFor();
  assert.ok((await page.locator('.appearance-preview').textContent()).includes('Royal Purple'));
  await page.getByRole('button',{name:'Use color #0b766e'}).click();
  await page.getByRole('button',{name:'Use color #0b766e',pressed:true}).waitFor();
- await page.getByLabel('Layout density').selectOption('COMPACT');
+ await page.getByRole('combobox',{name:'Layout density',exact:true}).selectOption('COMPACT');
  await page.getByRole('button',{name:'Save appearance'}).click();
  await page.getByText('School appearance saved.',{exact:true}).waitFor();
  await page.waitForFunction(()=>document.querySelector('.shell')?.getAttribute('data-density')==='compact');
@@ -71,13 +71,13 @@ try{
  assert.equal(await page.getByText('Create a school before customizing its workspace.',{exact:true}).count(),0);
  await page.unroute('**/api/v1/t/*/appearance');
  await page.getByRole('button',{name:'Retry appearance'}).click();
- await page.getByLabel('Theme palette',{exact:true}).waitFor();
- assert.equal(await page.getByLabel('Theme palette',{exact:true}).inputValue(),'#0b766e');
+ await page.getByRole('combobox',{name:'Theme palette',exact:true}).waitFor();
+ assert.equal(await page.getByRole('combobox',{name:'Theme palette',exact:true}).inputValue(),'#0b766e');
  // Explicitly missing endpoint: admin can still save an accent using the old API.
  await page.route('**/api/v1/t/*/appearance',route=>route.fulfill({status:404,contentType:'application/json',body:'{"error":"Not found"}'}));
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByText(/Compatibility mode: school name and colors/).waitFor();
- await page.getByLabel('Theme palette',{exact:true}).selectOption('#6d439c');
+ await page.getByRole('combobox',{name:'Theme palette',exact:true}).selectOption('#6d439c');
  assert.equal(await page.getByLabel('Brand initials',{exact:true}).isDisabled(),true);
  await page.getByRole('button',{name:'Save appearance'}).click();
  await page.waitForFunction(()=>document.querySelector('.shell')?.getAttribute('data-palette')==='Royal Purple');
