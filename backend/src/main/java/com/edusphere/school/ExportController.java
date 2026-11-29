@@ -101,6 +101,7 @@ public class ExportController {
   add(out,new Dataset("front_office_visits","tenant_id,id,school_id,visitor_name,purpose,host_name,checked_in_at,checked_in_by,checked_out_at,checked_out_by","id","tenant_id=?",1));
   add(out,new Dataset("admission_inquiries","tenant_id,id,school_id,applicant_name,contact,requested_grade,status,application_id,created_at,created_by,updated_at","id","tenant_id=?",1));
   add(out,new Dataset("inquiry_followups","tenant_id,id,inquiry_id,note,actor,created_at,next_contact_on","id","tenant_id=?",1));
+  add(out,new Dataset("ai_usage","tenant_id,id,created_at,provider,state,input_tokens,output_tokens,estimated_usd","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}

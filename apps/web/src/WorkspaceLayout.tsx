@@ -5,6 +5,7 @@ import {WorkspaceNavigation,pageLabel,type NavigationGroup} from './WorkspaceNav
 const mobile='(max-width: 850px)';
 const roleLabels:Record<string,string>={ADMIN:'Administrator',TEACHER:'Teacher',PARENT:'Parent',STUDENT:'Student'};
 const descriptions:Record<string,string>={
+ 'ai-assistant':'Generate role-appropriate guidance and reports using an approved AI provider.',
  'operations-assistant':'Ask about dashboard totals or find school workflows.',
  dashboard:'An overview of enrollment, attendance and school finances.',
  portal:'Your school activity, assignments and updates.',

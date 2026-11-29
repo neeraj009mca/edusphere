@@ -4,6 +4,37 @@ server:
     include-message: never
     include-stacktrace: never
 spring:
+  ai:
+    model:
+      chat: ${AI_PROVIDER:none}
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      timeout: 20s
+      max-retries: 0
+      chat:
+        model: ${AI_OPENAI_MODEL:gpt-4o-mini}
+        max-tokens: 600
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      timeout: 20s
+      max-retries: 0
+      chat:
+        model: ${AI_ANTHROPIC_MODEL:claude-haiku-4-5}
+        max-tokens: 600
+    google:
+      genai:
+        api-key: ${GOOGLE_API_KEY:}
+        chat:
+          model: ${AI_GOOGLE_MODEL:gemini-2.5-flash}
+          max-output-tokens: 600
+    retry:
+      max-attempts: 1
   servlet:
     multipart:
       max-file-size: 2MB
@@ -29,6 +60,11 @@ management:
       exposure:
         include: health
 edusphere:
+  ai-tenants: ${AI_TENANTS:}
+  ai-daily-requests: ${AI_DAILY_REQUESTS:30}
+  ai-input-price: ${AI_INPUT_USD_PER_MILLION:0}
+  ai-output-price: ${AI_OUTPUT_USD_PER_MILLION:0}
+  ai-pgvector: ${AI_PGVECTOR:false}
   notification-delivery-enabled: ${NOTIFICATION_DELIVERY_ENABLED:false}
   notification-email-sender: ${NOTIFICATION_EMAIL_SENDER:}
   notification-sms-enabled: ${NOTIFICATION_SMS_ENABLED:false}
