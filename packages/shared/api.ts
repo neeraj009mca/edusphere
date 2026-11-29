@@ -51,3 +51,17 @@ export function studentReportPath(tenant:string,student:string,academicYear:stri
  const year=academicYear.trim();if(!year||year.length>30)throw new Error('Enter an academic year label');
  return tenantQueryPath(tenant,'reports/students/'+homeworkId(student)+'/report-card',{academicYear:year,format});
 }
+
+export type SchoolAppearance={school_id:string;display_name:string;accent:string;motto:string;initials:string;default_theme:'LIGHT'|'DARK';density:'COMFORTABLE'|'COMPACT'};
+export const DEFAULT_ACCENT='#3155a6';
+// Preserve the school hue while guaranteeing >=4.5:1 white text on solid controls.
+export function readableAccent(input:unknown):string{
+ const hex=typeof input==='string'&&/^#[0-9a-f]{6}$/i.test(input)?input.toLowerCase():DEFAULT_ACCENT;
+ let rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+ const luminance=(c:number[])=>c.map(v=>{const x=v/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4}).reduce((v,x,i)=>v+x*[.2126,.7152,.0722][i],0);
+ while((1.05)/(luminance(rgb)+.05)<4.5)rgb=rgb.map(v=>Math.floor(v*.94));
+ return '#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+export function activeAppearance(rows:SchoolAppearance[],selected:string):SchoolAppearance|undefined{
+ return rows.find(row=>row.school_id===selected)??(rows.length===1?rows[0]:undefined);
+}

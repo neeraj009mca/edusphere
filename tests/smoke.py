@@ -320,6 +320,24 @@ add(ta,a,'extended/school-branding',brand)
 http(path(ta,'extended/school-branding'),p,expected=403)
 http(path(ta,'extended/school-branding'),a,'POST',{**brand,'accent':'url(x)'},400)
 check(http(path(ta,'extended/school-branding'),a)[0]['accent']=='#123abc','Brand validation')
+appearance=path(ta,'appearance')
+settings={'displayName':'Synthetic Alpha Academy','accent':'#14695c','motto':'Learning together','initials':'SA','defaultTheme':'DARK','density':'COMPACT'}
+http(appearance+'/'+sa,p,'PUT',settings,403)
+http(appearance+'/'+sa,t,'PUT',settings,403)
+http(appearance+'/'+sb,a,'PUT',settings,404)
+http(appearance+'/'+sa,a,'PUT',{**settings,'accent':'url(x)'},400)
+http(appearance+'/'+sa,a,'PUT',{**settings,'initials':'<X>'},400)
+http(appearance+'/'+sa,a,'PUT',{**settings,'density':'HIDDEN'},400)
+http(appearance+'/'+sa,a,'PUT',settings)
+for who in [a,p,t,st]:
+ row=next(r for r in http(appearance,who) if r['school_id']==sa)
+ check(row['initials']=='SA' and row['default_theme']=='DARK' and row['density']=='COMPACT','Authorized school appearance persisted')
+http(appearance,b,expected=403)
+check(all(r['school_id']==sb and r['accent']=='#3155a6' for r in http(path(tb,'appearance'),b)),'Other tenant appearance unchanged')
+# Existing branding endpoint retains new display preferences when changing the old fields.
+http(path(ta,'extended/school-branding'),a,'POST',brand)
+check(http(appearance,a)[0]['initials']=='SA','Legacy branding update retains new preferences')
+
 year={'schoolId':sa,'label':'2026-27','startsOn':'2026-04-01','endsOn':'2027-03-31'}
 add(ta,a,'extended/academic-years',year)
 http(path(ta,'extended/academic-years'),a,'POST',{**year,'label':'overlap'},409)
