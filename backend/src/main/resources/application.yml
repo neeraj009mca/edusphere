@@ -48,6 +48,7 @@ edusphere:
   document-signed-downloads-enabled: ${DOCUMENT_SIGNED_DOWNLOADS_ENABLED:false}
   scanner-host: ${SCANNER_HOST:}
   scanner-port: ${SCANNER_PORT:3310}
+  fee-merchants-json: ${FEE_MERCHANTS_JSON:}
   fee-merchant-tenant: ${FEE_MERCHANT_TENANT:}
   fee-key: ${FEE_KEY:}
   fee-secret: ${FEE_SECRET:}
