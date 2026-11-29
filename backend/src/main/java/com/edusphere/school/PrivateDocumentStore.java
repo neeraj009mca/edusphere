@@ -21,6 +21,7 @@ public class PrivateDocumentStore {
  private static final int MAX=2097152;
  private final S3Client client;
  private final String bucket,owner;
+ @org.springframework.beans.factory.annotation.Autowired
  public PrivateDocumentStore(@Value("${edusphere.document-storage:database}") String mode,@Value("${edusphere.document-bucket:}") String bucket,@Value("${edusphere.document-region:ap-south-1}") String region,@Value("${edusphere.document-bucket-owner:}") String owner){
   if(!"database".equals(mode)&&!"s3".equals(mode))throw new IllegalStateException("Unknown document storage mode");
   this.bucket=bucket;this.owner=owner;
