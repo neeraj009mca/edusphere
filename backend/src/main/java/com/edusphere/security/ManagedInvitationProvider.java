@@ -18,7 +18,7 @@ public class ManagedInvitationProvider {
   this.pool=pool;
   if(pool.isBlank()){client=null;return;}
   if(!"cognito".equals(mode)||!pool.matches("[a-z0-9-]+_[A-Za-z0-9]+")||!issuer.equals("https://cognito-idp."+region+".amazonaws.com/"+pool))throw new IllegalStateException("Invitation pool must match configured Cognito issuer");
-  client=CognitoIdentityProviderClient.builder().region(Region.of(region)).httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(Duration.ofSeconds(5)).socketTimeout(Duration.ofSeconds(15))).overrideConfiguration(c->c.apiCallTimeout(Duration.ofSeconds(30)).apiCallAttemptTimeout(Duration.ofSeconds(20))).build();
+  client=CognitoIdentityProviderClient.builder().region(Region.of(region)).httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(Duration.ofSeconds(5)).socketTimeout(Duration.ofSeconds(15))).overrideConfiguration(c->c.retryPolicy(software.amazon.awssdk.core.retry.RetryPolicy.none()).apiCallTimeout(Duration.ofSeconds(30)).apiCallAttemptTimeout(Duration.ofSeconds(20))).build();
  }
  ManagedInvitationProvider(CognitoIdentityProviderClient client,String pool){this.client=client;this.pool=pool;}
  public boolean enabled(){return client!=null;}

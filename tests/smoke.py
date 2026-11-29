@@ -485,11 +485,14 @@ http(access+'/grants',t,'POST',grant_body,403)
 grantid=http(access+'/grants',a,'POST',grant_body)['id']
 http(access+'/grants',a,'POST',grant_body,409)
 check([r['id'] for r in http(path(tc,'directory/staff'),t)['rows']]==[staff_g],'Delegation limited to granted school')
+check(http(path(tc,'directory/capabilities'),t)==['staff'],'Teacher capabilities contain only granted directory')
+check(http(path(tc,'directory/capabilities'),a)==['students','staff'],'Administrator capabilities retained')
 check(not http(path(tc,'directory/staff?q=O-STAFF'),t)['rows'],'Other school staff excluded from search')
 http(path(tc,'directory/students'),t,expected=403)
 http(path(tc,'staff'),t,expected=403)
 http(path(tc,'staff'),t,'POST',{'schoolId':sc,'name':'Forbidden','employeeNo':'NO'},403)
 http(access+'/grants/'+grantid+'/revoke',a,'POST',{})
+check(not http(path(tc,'directory/capabilities'),t),'Revoked capability disappears')
 http(path(tc,'directory/staff'),t,expected=403)
 http(access+'/grants/'+grantid+'/revoke',a,'POST',{},409)
 grantid=http(access+'/grants',a,'POST',grant_body)['id']
@@ -541,6 +544,23 @@ check(not http(path(tb,'identity-invitations'),b),'Invitation data tenant isolat
 http(invite+'/'+iid+'/cancel',a,'POST',{})
 http(invite+'/'+iid+'/cancel',a,'POST',{},409)
 check(http(invite,a)[0]['state']=='CANCELLED','Invitation cancellation retained')
+# Reconciliation is operator-only and cannot cancel pending/provisioned invitations.
+iid2=http(invite,a,'POST',invitation)['id']
+resolve=root+'/platform/tenants/'+tc+'/identity-invitations/'+iid2+'/resolve'
+resolution={'outcome':'VERIFIED_NO_ACTIVE_PROVIDER_ACCOUNT','evidenceReference':'review-case-2'}
+http(resolve,a,'POST',resolution,403)
+http(resolve,op,'POST',resolution,409)
+if os.environ.get('EDU_SKIP_RLS')!='1':
+ sql=f"BEGIN; SELECT set_config('edu.tenant','{tc}',true); UPDATE identity_invitations SET state='REVIEW',reviewed_at=now(),reviewed_by='synthetic-ci' WHERE id='{iid2}'; COMMIT;"
+ subprocess.check_output(cmd[:-1]+[sql],text=True)
+ http(resolve,op,'POST',{**resolution,'outcome':'UNKNOWN'},400)
+ http(resolve,op,'POST',resolution)
+ http(resolve,op,'POST',resolution,409)
+ check(any(r['id']==iid2 and r['reconciliation_reference']=='review-case-2' and r['state']=='CANCELLED' for r in http(invite,a)),'Reviewed outcome retained without creating membership')
+ http(invite,a,'POST',invitation)
+else:
+ http(invite+'/'+iid2+'/cancel',a,'POST',{})
+
 # Deactivation permanently revokes delegated school grants.
 r2=http(access+'/roles',a,'POST',{'name':'Deactivation test','permission':'STAFF_DIRECTORY_READ'})['id']
 http(access+'/grants',a,'POST',{'roleId':r2,'schoolId':sc,'subject':subject(t)})
@@ -563,8 +583,20 @@ http(export+'/students?limit=1001',a,expected=400);http(export+'/students?offset
 http(export+'/students?offset=100001',a,expected=400)
 http(export+'/unknown',a,expected=404)
 first_page=http(export+'/audit-events?limit=1',a)
-check(first_page['nextOffset']==1 and first_page['through'] is not None,'Audit export snapshot boundary supplied')
-second_page=http(export+'/audit-events?limit=1&offset=1&through='+str(first_page['through']),a)
+check(first_page['nextCursor'] and first_page['through'] is not None,'Audit export snapshot boundary supplied')
+second_page=http(export+'/audit-events?limit=1&'+urllib.parse.urlencode({'after':first_page['nextCursor'],'through':first_page['through']}),a)
 check(second_page['rows'][0]['id']!=first_page['rows'][0]['id'] and second_page['through']==first_page['through'],'Audit continuation excludes later export events')
 http(export+'/audit-events?offset=1',a,expected=400)
+http(export+'/audit-events?after='+first_page['nextCursor'],a,expected=400)
+http(export+'/staff?after='+first_page['nextCursor'],a,expected=400)
+http(export+'/staff?after=bad',a,expected=400)
+# Traverse every allowlisted dataset at least once; test composite and UUID keysets.
+for resource in datasets:
+ page=http(export+'/'+resource+'?limit=1',a)
+ if page['nextCursor']:
+  query={'limit':1,'after':page['nextCursor']}
+  if page['through'] is not None:query['through']=page['through']
+  follow=http(export+'/'+resource+'?'+urllib.parse.urlencode(query),a)
+  check(follow['rows'] and follow['rows'][0]!=page['rows'][0],'Keyset continuation '+resource)
+
 print(f'Integration suite: {passed} assertions passed')
