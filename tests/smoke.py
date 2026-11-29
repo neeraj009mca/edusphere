@@ -1,5 +1,6 @@
 """Live HTTP integration suite. Use only against the disposable Compose stack."""
 import json, urllib.request, urllib.parse, urllib.error, time, uuid, base64, subprocess, os
+from datetime import datetime, timedelta, timezone
 API='http://localhost:8080'; OIDC='http://localhost:8081/realms/edusphere/protocol/openid-connect/token'; passed=0
 def check(ok,desc):
  global passed
@@ -85,6 +86,49 @@ http(path(ta,'student-access'),a,'POST',{'subject':subject(st),'studentId':y},40
 http(path(ta,'students'),p,expected=403)
 check([r['id'] for r in http(path(ta,'portal'),p)['children']]==[x],'Parent only sees linked child')
 check([r['id'] for r in http(path(ta,'portal'),t)['students']]==[x],'Teacher sees assigned class only')
+# School engagement: tenant and role scoped calendar, leave, meeting and profile.
+eng=path(ta,'engagement')
+edate=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()+timedelta(days=2)
+event={'schoolId':sa,'title':'School cultural day','kind':'EVENT','startsOn':str(edate),'endsOn':str(edate),'details':'School assembly'}
+http(eng,b,expected=403)
+http(eng+'/calendar',p,'POST',event,403)
+http(eng+'/calendar',a,'POST',{**event,'schoolId':sb},404)
+eid=http(eng+'/calendar',a,'POST',event)['id']
+for who in [p,st,t]:check(eid in {r['id'] for r in http(eng,who)['calendar']},'Calendar visible to authorized school users')
+check(not http(path(tb,'engagement'),b)['calendar'],'Foreign tenant calendar excluded')
+http(eng+'/calendar/'+eid+'/cancel',a,'POST',{})
+check(not http(eng,p)['calendar'],'Cancelled calendar event hidden from parent')
+http(eng+'/calendar/'+eid+'/cancel',a,'POST',{},409)
+leave={'studentId':x,'startsOn':str(edate),'endsOn':str(edate),'reason':'Family event'}
+http(eng+'/leaves',t,'POST',leave,403)
+http(eng+'/leaves',p,'POST',{**leave,'studentId':y},403)
+lid=http(eng+'/leaves',p,'POST',leave)['id']
+http(eng+'/leaves',st,'POST',leave,409)
+check(not http(eng,st)['leaves'],'Other linked user cannot read private leave request')
+http(eng+'/leaves/'+lid+'/decision',p,'PUT',{'status':'APPROVED','reason':'Forbidden'},403)
+http(eng+'/leaves/'+lid+'/decision',a,'PUT',{'status':'APPROVED','reason':'Approved by office'})
+check(http(eng,p)['leaves'][0]['status']=='APPROVED','Parent sees approved leave')
+http(eng+'/leaves/'+lid+'/cancel',p,'POST',{},409)
+http(eng+'/leaves/'+lid+'/decision',a,'PUT',{'status':'REJECTED','reason':'Invalid transition'},409)
+slot={'classId':ca,'startsAt':str(edate)+'T10:00:00+05:30','endsAt':str(edate)+'T10:20:00+05:30','location':'Room 1'}
+http(eng+'/slots',p,'POST',slot,403)
+http(eng+'/slots',t,'POST',{**slot,'classId':ca2},403)
+sid=http(eng+'/slots',t,'POST',slot)['id']
+http(eng+'/slots',t,'POST',slot,409)
+http(eng+'/bookings',st,'POST',{'slotId':sid,'studentId':x},403)
+http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':y},403)
+bid=http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x})['id']
+http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x},409)
+check(http(eng,t)['bookings'][0]['id']==bid,'Teacher sees own meeting booking')
+http(eng+'/bookings/'+bid+'/cancel',p,'POST',{})
+bid2=http(eng+'/bookings',p,'POST',{'slotId':sid,'studentId':x})['id']
+http(eng+'/slots/'+sid+'/cancel',t,'POST',{})
+check(all(r['cancelled_at'] for r in http(eng,p)['bookings']),'Slot cancellation cancels booking')
+http(eng+'/students/'+y+'/profile',p,expected=403)
+http(eng+'/students/'+x+'/profile',t,expected=403)
+http(eng+'/students/'+z+'/profile',a,expected=404)
+check(http(eng+'/students/'+x+'/profile',p)['student']['id']==x,'Linked student profile')
+
 att={'studentId':x,'day':'2026-11-28','status':'PRESENT'}
 http(path(ta,'attendance'),t,'PUT',att);http(path(ta,'attendance'),t,'PUT',att)
 http(path(ta,'attendance'),t,'PUT',{**att,'status':'ABSENT'},409)
@@ -171,7 +215,6 @@ loan={'copyId':copy,'studentId':x,'issuedOn':'2026-11-28','dueOn':'2026-12-05'}
 loan_id=add(ta,a,'library-loans',loan)
 http(path(ta,'library-loans'),a,'POST',loan,409)
 # Reservation and renewal state machine, with tenant and borrower constraints.
-from datetime import datetime, timedelta, timezone
 today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
 reserve=path(ta,'library-reservations')
 reservation_body={'copyId':copy,'studentId':y,'expiresOn':str(today+timedelta(days=7))}
@@ -755,11 +798,50 @@ check(http(path(td,'inventory'),a)[0]['quantity']==12,'Purchase receiving update
 check(http(advanced+'/purchase-orders',a)[0]['total_minor']==3000 and http(advanced+'/purchase-orders',a)[0]['movement_id'],'Purchase receipt links immutable stock movement')
 for resource in ['driver-assignments','transport-stop-assignments','hostel-reservations','hostel-fee-charges','library-fines','suppliers','purchase-orders']:
  check(not http(path(tb,'advanced-operations/'+resource),b),'Advanced operation tenant isolated '+resource)
+# Reviewed monthly batch billing, using the existing ledger.
+billing=path(td,'fee-billing')
+structure=add(td,a,'fee-structures',{'classId':cd,'name':'Monthly tuition','amount':'15000'})
+charge={'feeStructureId':structure,'periodStart':str(today.replace(day=1)),'dueDate':str(today+timedelta(days=7))}
+http(billing+'/preview',b,'POST',charge,403)
+http(billing+'/preview',a,'POST',{**charge,'feeStructureId':str(uuid.uuid4())},404)
+preview=http(billing+'/preview',a,'POST',charge)
+check(preview['studentCount']==2 and preview['totalMinor']==30000,'Monthly preview exact roster and amount')
+commit={**charge,'digest':preview['digest'],'confirmed':'true'}
+http(billing+'/commit',a,'POST',{**commit,'confirmed':'false'},400)
+http(billing+'/commit',a,'POST',{**commit,'digest':'0'*64},409)
+run=http(billing+'/commit',a,'POST',commit)
+check(run['studentCount']==2 and not run['replayed'],'Monthly batch creates two invoices')
+check(http(billing+'/commit',a,'POST',commit)['id']==run['id'],'Exact batch retry is idempotent')
+http(billing+'/commit',a,'POST',{**commit,'dueDate':str(today+timedelta(days=8))},409)
+http(billing+'/preview',a,'POST',charge,409)
+check(len([r for r in http(path(td,'invoices'),a) if r['reference'].startswith('FEE-')])==2,'No duplicate generated invoices')
+check(not http(path(tb,'fee-billing'),b),'Batch billing tenant isolation')
+# Front office and admission inquiry conversion preserve existing application lifecycle.
+front=path(td,'front-office')
+http(front,b,expected=403)
+visit={'schoolId':sd,'visitorName':'Synthetic Visitor','purpose':'School meeting','hostName':'Office'}
+http(front+'/visits',a,'POST',{**visit,'schoolId':sb},404)
+vid=http(front+'/visits',a,'POST',visit)['id']
+check(http(front,a)['visits'][0]['checked_out_at'] is None,'Visitor check-in recorded')
+http(front+'/visits/'+vid+'/checkout',a,'POST',{})
+http(front+'/visits/'+vid+'/checkout',a,'POST',{},409)
+check(http(front,a)['visits'][0]['checked_out_at'] is not None,'Visitor checkout retained')
+inq={'schoolId':sd,'applicantName':'Synthetic Inquiry','contact':'synthetic@example.invalid','requestedGrade':'Grade 1'}
+iid=http(front+'/inquiries',a,'POST',inq)['id']
+http(front+'/inquiries/'+iid+'/followups',a,'POST',{'note':'Contacted guardian','nextContactOn':str(today+timedelta(days=3))})
+check(http(front,a)['inquiries'][0]['status']=='CONTACTED','Inquiry follow-up changes status')
+check(len(http(front+'/inquiries/'+iid+'/followups',a))==1,'Inquiry follow-up history')
+app=http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-1'})
+check(http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-1'})['id']==app['id'],'Inquiry conversion exact replay')
+http(front+'/inquiries/'+iid+'/convert',a,'POST',{'reference':'D-INQUIRY-2'},409)
+check(any(row['id']==app['id'] and row['status']=='PENDING' for row in http(path(td,'admissions'),a)),'Conversion creates pending application only')
+check(len(http(path(td,'students'),a))==2,'Inquiry conversion does not enroll students')
+check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isolated')
 # All logical tables are explicitly catalogued and tenant-filtered.
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==75,'Complete logical export dataset catalog')
+check(len(datasets)==84,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -787,4 +869,24 @@ for resource in datasets:
   follow=http(export+'/'+resource+'?'+urllib.parse.urlencode(query),a)
   check(follow['rows'] and follow['rows'][0]!=page['rows'][0],'Keyset continuation '+resource)
 
+add(tb,b,'fee-structures',{'classId':cb,'name':'Browser monthly tuition','amount':'12500'})
 print(f'Integration suite: {passed} assertions passed')
+
+# Search the full audit history with admin authorization and stable keysets.
+audit_search=path(tc,'audit-search')
+http(audit_search,b,expected=403);http(audit_search,t,expected=403)
+search_page=http(audit_search+'?limit=1',a)
+check(len(search_page['rows'])==1 and isinstance(search_page['rows'][0]['id'],str),'Audit IDs use lossless decimal strings')
+check(search_page['nextBefore'] and search_page['through'],'Audit search supplies continuation boundary')
+continuation={'limit':1,'before':search_page['nextBefore'],'through':search_page['through']}
+next_search=http(audit_search+'?'+urllib.parse.urlencode(continuation),a)
+check(int(next_search['rows'][0]['id'])<int(search_page['rows'][0]['id']),'Audit keyset excludes previously returned events')
+check(next_search['through']==search_page['through'],'Audit boundary stable across pages')
+event=search_page['rows'][0]
+filtered=http(audit_search+'?'+urllib.parse.urlencode({'actor':event['actor'],'action':event['action'],'target':event['target_id']}),a)
+check(filtered['rows'] and all(r['actor']==event['actor'] and r['action']==event['action'] and r['target_id']==event['target_id'] for r in filtered['rows']),'Audit filters applied together')
+check(not http(audit_search+'?actor='+urllib.parse.quote("' OR 1=1 --"),a)['rows'],'Audit actor filter is parameterized')
+check(not http(audit_search+'?from=2000-01-01&to=2000-01-01',a)['rows'],'Audit date range enforced')
+for query in ['limit=0','limit=101','before=1','before=2&through=1','through=-1','through=9223372036854775808','from=2026-02-02&to=2026-02-01','target=invalid']:
+ http(audit_search+'?'+query,a,expected=400)
+print(f'Integration suite including audit search: {passed} assertions passed')
