@@ -44,7 +44,7 @@ public class SchoolController {
    case "branches" -> "select id,school_id,name,code from branches order by name";
    case "subjects" -> "select id,school_id,name,code from subjects order by name";
    case "timetable" -> "select t.id,t.class_id,c.name class_name,s.name subject,t.teacher_subject,t.weekday,t.starts_at,t.ends_at from timetable_entries t join classes c on c.tenant_id=t.tenant_id and c.id=t.class_id join subjects s on s.tenant_id=t.tenant_id and s.id=t.subject_id order by t.weekday,t.starts_at";
-   case "library-copies" -> "select c.id,c.school_id,c.title,c.accession_no,not exists(select 1 from library_loans l where l.tenant_id=c.tenant_id and l.copy_id=c.id and l.returned_on is null) available from library_copies c order by c.title";
+   case "library-copies" -> "select c.id,c.school_id,c.title,c.accession_no,(not exists(select 1 from library_loans l where l.tenant_id=c.tenant_id and l.copy_id=c.id and l.returned_on is null) and not exists(select 1 from library_reservations lr where lr.copy_id=c.id and lr.state='HELD' and lr.expires_on>=(now() at time zone 'Asia/Kolkata')::date)) available from library_copies c order by c.title";
    case "library-loans" -> "select l.id,l.copy_id,c.title,l.student_id,l.issued_on,l.due_on,l.returned_on from library_loans l join library_copies c on c.tenant_id=l.tenant_id and c.id=l.copy_id order by l.issued_on desc";
    case "inventory" -> "select id,school_id,name,sku,quantity from inventory_items order by name";
    case "stock-movements" -> "select id,item_id,delta,reason,created_at from inventory_movements order by created_at desc";

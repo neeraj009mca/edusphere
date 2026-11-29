@@ -23,6 +23,7 @@ class PrivateDocumentStoreTest {
   assertEquals("quarantine/"+tenant+"/"+id+".pdf",captor.getAllValues().get(0).key());
   assertEquals("released/"+tenant+"/"+id+".pdf",captor.getAllValues().get(1).key());
   assertEquals("123456789012",captor.getAllValues().get(1).expectedBucketOwner());
+  assertTrue(captor.getAllValues().stream().allMatch(req->req.serverSideEncryption()==ServerSideEncryption.AWS_KMS));
  }
  @Test void failedScanNeverReleases(){
   when(client.putObject(any(PutObjectRequest.class),any(RequestBody.class))).thenReturn(PutObjectResponse.builder().versionId("qv").build());
