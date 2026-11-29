@@ -46,3 +46,8 @@ test('managed web logout retains HTTPS return',()=>assert.equal(new URL(cognitoL
 for(const bad of ['http://example.com/logout','https://example.com/login','https://u:p@example.com/logout','https://example.com/logout?client_id=x','https://example.com/logout#bad'])test('reject logout endpoint '+bad,()=>assert.throws(()=>cognitoLogoutUrl(bad,'client123','edusphere://oauthredirect')));
 for(const bad of ['http://school.example/','edusphere://other','javascript:alert(1)','https://school.example/?next=bad'])test('reject logout callback '+bad,()=>assert.throws(()=>cognitoLogoutUrl(endpoint,'client123',bad)));
 test('reject empty logout client',()=>assert.throws(()=>cognitoLogoutUrl(endpoint,'','edusphere://oauthredirect')));
+
+const {formFieldRequired}=require(require('node:path').join(require('node:path').dirname(process.env.EDU_CLIENT_JS),'view.js'));
+test('staff import class is optional for preview and commit',()=>{assert.equal(formFieldRequired('classId','import-preview','STAFF'),false);assert.equal(formFieldRequired('classId','import-commit','STAFF'),false)});
+test('student and unselected imports require class',()=>{assert.equal(formFieldRequired('classId','import-preview','STUDENT'),true);assert.equal(formFieldRequired('classId','import-commit',undefined),true)});
+test('other fields and ordinary forms remain required',()=>{for(const field of ['importKind','weekday','status','basis','role','schoolId'])assert.equal(formFieldRequired(field,'import-preview','STAFF'),true);assert.equal(formFieldRequired('classId','students','STAFF'),true)});
