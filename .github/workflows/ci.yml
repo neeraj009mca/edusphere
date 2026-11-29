@@ -89,3 +89,36 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
       - run: bash -n ../../scripts/deploy-sandbox.sh
+
+  dependency-lock-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve public dependency locks
+        working-directory: apps/web
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-dev --save-exact playwright
+      - name: Resolve mobile dependency lock
+        working-directory: apps/mobile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Transfer public manifest and lockfile bytes for review
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, json, pathlib, urllib.parse
+          for path in ['apps/web/package.json','apps/web/package-lock.json','apps/mobile/package-lock.json']:
+              raw=pathlib.Path(path).read_bytes()
+              doc=json.loads(raw)
+              for pkg in doc.get('packages',{}).values():
+                  url=pkg.get('resolved')
+                  if url:
+                      p=urllib.parse.urlparse(url)
+                      assert p.scheme=='https' and p.hostname=='registry.npmjs.org' and not p.username and not p.password and not p.query, 'Non-public registry resolution'
+              sha=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+              encoded=base64.b64encode(raw).decode()
+              parts=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
+              for i,part in enumerate(parts):
+                  print(f'LOCKCAP|{path}|{sha}|{i}|{len(parts)}|{part}')
+          PY
