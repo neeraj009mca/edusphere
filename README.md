@@ -24,6 +24,10 @@ Configure optional adapters using [release setup](docs/release-gates-v05.md). Th
 
 India-first multi-school SaaS. Java 25 / Spring Boot 4.0.10, PostgreSQL 17, Flyway, React/TypeScript web, Expo React Native mobile source for Android/iOS. This is an expanded partial MVP implementation, not a complete commercial release or a production security certification.
 
+## Generative AI pilot
+
+The optional [generative AI assistant](docs/generative-ai.md) supports approved role-specific topics, AI-generated aggregate reports, usage tracking and optional pgvector retrieval. Disabled by default.
+
 ## Operations assistant
 
 Administrators can ask about enrollment, attendance, and fee totals in the web workspace. An optional [MCP server and reporting skill](docs/operations-mcp.md) support the same aggregate reporting workflow in compatible local tools.
