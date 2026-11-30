@@ -841,7 +841,7 @@ check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isol
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==84,'Complete logical export dataset catalog')
+check(len(datasets)==87,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -890,3 +890,49 @@ check(not http(audit_search+'?from=2000-01-01&to=2000-01-01',a)['rows'],'Audit d
 for query in ['limit=0','limit=101','before=1','before=2&through=1','through=-1','through=9223372036854775808','from=2026-02-02&to=2026-02-01','target=invalid']:
  http(audit_search+'?'+query,a,expected=400)
 print(f'Integration suite including audit search: {passed} assertions passed')
+
+# Dedicated tenant exercises batch promotion and cross-tenant denials without changing earlier fixtures.
+life_t=tenant('Lifecycle Demo',a)
+life_school=add(life_t,a,'schools',{'name':'Lifecycle School','code':'L'})
+life_today=datetime.now(timezone(timedelta(hours=5,minutes=30))).date()
+old_start=life_today-timedelta(days=400);old_end=life_today-timedelta(days=2)
+new_start=life_today-timedelta(days=1);new_end=life_today+timedelta(days=360)
+for label,start,end in [('Prior',old_start,old_end),('Current',new_start,new_end)]:
+ add(life_t,a,'extended/academic-years',{'schoolId':life_school,'label':label,'startsOn':str(start),'endsOn':str(end)})
+old_class=add(life_t,a,'classes',{'schoolId':life_school,'name':'Grade 5','academicYear':'Prior'})
+new_class=add(life_t,a,'classes',{'schoolId':life_school,'name':'Grade 6','academicYear':'Current'})
+life_student=add(life_t,a,'students',{'schoolId':life_school,'classId':old_class,'admissionNo':'L1','name':'Synthetic Student'})
+life=path(life_t,'student-lifecycle')
+http(life,b,expected=403)
+http(life+'/promotions/preview',a,'POST',{'sourceClassId':old_class,'targetClassId':cb},404)
+params={'sourceClassId':old_class,'targetClassId':new_class}
+reviewed=http(life+'/promotions/preview',a,'POST',params)
+check(reviewed['studentCount']==1,'Promotion previews active class roster')
+commit={**params,'requestId':str(uuid.uuid4()),'digest':reviewed['digest'],'confirmed':True,'reason':'Reviewed annual promotion'}
+http(life+'/promotions/commit',a,'POST',{**commit,'confirmed':False},400)
+http(life+'/promotions/commit',a,'POST',{**commit,'digest':'0'*64},409)
+check(not http(life+'/promotions/commit',a,'POST',commit)['replayed'],'Reviewed promotion commits')
+check(http(life+'/promotions/commit',a,'POST',commit)['replayed'],'Exact promotion replay')
+check(http(path(life_t,'students'),a)[0]['class_id']==new_class,'Student class updated')
+check(len(http(path(life_t,'extended/student-transitions'),a))==1,'Promotion preserves transition history')
+http(life+'/documents/'+str(uuid.uuid4())+'/reviews',a,expected=404)
+http(life+'/documents/'+str(uuid.uuid4())+'/reviews',b,expected=403)
+check(not http(path(tb,'student-lifecycle'),b)['runs'],'Promotion runs tenant isolated')
+# Insert synthetic metadata via the disposable DB only; this tests review, not scanner authenticity.
+import hashlib
+fixture_doc=str(uuid.uuid4())
+fixture_bytes=b'%PDF-1.4\n%%EOF\n'
+fixture_sql=f"BEGIN; SELECT set_config('edu.tenant','{life_t}',true); INSERT INTO student_documents(tenant_id,id,student_id,filename,content,digest,uploaded_by) VALUES('{life_t}','{fixture_doc}','{life_student}','fixture.pdf',decode('{fixture_bytes.hex()}','hex'),'{hashlib.sha256(fixture_bytes).hexdigest()}','synthetic-fixture'); COMMIT;"
+subprocess.check_output(['docker','compose','exec','-T','-e','PGPASSWORD=dev-app-only','db','psql','-h','127.0.0.1','-U','edu_app','-d','edusphere','-Atq','-v','ON_ERROR_STOP=1','-c',fixture_sql],text=True)
+review_url=life+'/documents/'+fixture_doc+'/reviews'
+review={'requestId':str(uuid.uuid4()),'decision':'VERIFIED','evidenceReference':'FIXTURE-1','reason':'Synthetic evidence reviewed'}
+http(review_url,b,'POST',review,403)
+http(review_url,a,'POST',{**review,'decision':'UNKNOWN'},400)
+check(not http(review_url,a,'POST',review)['replayed'],'Document review recorded')
+check(http(review_url,a,'POST',review)['replayed'],'Document review exact replay')
+http(review_url,a,'POST',{**review,'reason':'Changed reason'},409)
+check(len(http(review_url,a))==1,'Document review history is append-only and replay safe')
+http(review_url,a,'POST',{**review,'requestId':str(uuid.uuid4()),'decision':'REJECTED','reason':'Superseding synthetic review'})
+check(len(http(review_url,a))==2,'Superseding review preserves previous evidence')
+check(http(life,a)['documents'][0]['decision']=='REJECTED','Latest document decision shown')
+print(f'Integration suite including student lifecycle: {passed} assertions passed')
