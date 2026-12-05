@@ -841,7 +841,7 @@ check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isol
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==91,'Complete logical export dataset catalog')
+check(len(datasets)==96,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -982,3 +982,52 @@ check(not http(path(tb,'question-bank'),b)['rows'],'Question bank tenant isolati
 print(f'Integration suite including credentials and question bank: {passed} assertions passed')
 
 add(tb,b,'subjects',{'schoolId':sb,'name':'Browser credential mathematics','code':'BROWSER-MATH'})
+
+# V29: school-scoped accounting and approved paper assembly.
+ledger=path(life_t,'accounting')
+http(ledger,t,expected=403);http(ledger,b,expected=403)
+acct1={'requestId':str(uuid.uuid4()),'schoolId':life_school,'code':'1000','name':'Cash','kind':'ASSET'}
+acct2={'requestId':str(uuid.uuid4()),'schoolId':life_school,'code':'4000','name':'Income','kind':'INCOME'}
+check(not http(ledger+'/accounts',a,'POST',acct1)['replayed'],'Account created')
+check(http(ledger+'/accounts',a,'POST',acct1)['replayed'],'Account replay')
+http(ledger+'/accounts',a,'POST',acct2)
+http(ledger+'/accounts',a,'POST',{**acct1,'requestId':str(uuid.uuid4())},409)
+posting={'requestId':str(uuid.uuid4()),'schoolId':life_school,'postedOn':str(life_today-timedelta(days=1)),'debitAccount':acct1['requestId'],'creditAccount':acct2['requestId'],'amountMinor':12345,'reference':'SYNTHETIC-001','memo':'Test ledger only','confirmed':True}
+http(ledger+'/journals',a,'POST',{**posting,'creditAccount':acct1['requestId']},400)
+http(ledger+'/journals',a,'POST',{**posting,'amountMinor':0},400)
+http(ledger+'/journals',a,'POST',{**posting,'confirmed':False},400)
+http(ledger+'/journals',a,'POST',{**posting,'creditAccount':str(uuid.uuid4())},409)
+check(not http(ledger+'/journals',a,'POST',posting)['replayed'],'Balanced journal posted')
+check(http(ledger+'/journals',a,'POST',posting)['replayed'],'Journal replay')
+http(ledger+'/journals',a,'POST',{**posting,'amountMinor':12346},409)
+view=ledger+'?schoolId='+life_school
+trial=http(view,a)['trialBalance']
+check(sum(int(x['net_minor']) for x in trial)==0 and int(trial[0]['net_minor'])==12345,'Exact balanced trial balance')
+close={'requestId':str(uuid.uuid4()),'schoolId':life_school,'through':posting['postedOn'],'reason':'Reviewed synthetic close','confirmed':True}
+http(ledger+'/close',a,'POST',close)
+check(http(ledger+'/close',a,'POST',close)['replayed'],'Close replay')
+http(ledger+'/journals',a,'POST',{**posting,'requestId':str(uuid.uuid4()),'reference':'SYNTHETIC-002'},409)
+reverse={'requestId':str(uuid.uuid4()),'postedOn':str(life_today),'reason':'Synthetic reversal','confirmed':True}
+http(ledger+'/journals/'+posting['requestId']+'/reverse',a,'POST',reverse)
+check(http(ledger+'/journals/'+posting['requestId']+'/reverse',a,'POST',reverse)['replayed'],'Reversal replay')
+http(ledger+'/journals/'+posting['requestId']+'/reverse',a,'POST',{**reverse,'requestId':str(uuid.uuid4())},409)
+check(all(int(x['net_minor'])==0 for x in http(view,a)['trialBalance']),'Reversal offsets original balances')
+check(len(http(view,a)['journals'])==2,'Original and reversal preserved')
+http(ledger+'?schoolId='+sb,a,expected=404)
+check(not http(path(tb,'accounting')+'?schoolId='+sb,b)['journals'],'Ledger tenant isolated')
+papers=path(life_t,'question-papers')
+paper={'requestId':str(uuid.uuid4()),'classId':new_class,'subjectId':sub,'title':'Synthetic arithmetic paper','durationMinutes':30,'instructions':'Answer all questions','questionIds':[qid],'confirmed':True}
+http(papers,p,expected=403);http(papers,st,expected=403);http(papers,b,expected=403)
+http(papers,t,'POST',{**paper,'confirmed':False},400)
+http(papers,t,'POST',{**paper,'questionIds':[revision['requestId']]},404)
+http(papers,t,'POST',{**paper,'questionIds':[qid,qid]},400)
+check(not http(papers,t,'POST',paper)['replayed'],'Approved question paper assembled')
+check(http(papers,t,'POST',paper)['replayed'],'Paper replay')
+http(papers,t,'POST',{**paper,'title':'Different'},409)
+paper_url=papers+'/'+paper['requestId']+'/download'
+check('Combine quantities.' not in ' '.join(http(paper_url,t)['lines']),'Question paper excludes marking guidance')
+check('Combine quantities.' in ' '.join(http(paper_url+'?answerKey=true',a)['lines']),'Separate authorized marking guide')
+http(paper_url,p,expected=403)
+pdf(paper_url+'?format=pdf',t)
+check(not http(path(tb,'question-papers'),b)['papers'],'Question papers tenant isolated')
+print(f'Integration suite including ledger and papers: {passed} assertions passed')
