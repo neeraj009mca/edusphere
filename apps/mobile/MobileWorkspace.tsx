@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Pressable, ScrollView, Text, TextInput, View} from 'react-native';
 import {
   activeAppearance,
@@ -24,7 +24,8 @@ import {MobileFinanceTools} from './MobileFinanceTools';
 import {MobileAcademicTools} from './MobileAcademicTools';
 import {MobileCommunityTools} from './MobileCommunityTools';
 import {MobileReleaseTools} from './MobileReleaseTools';
-import {mobileForms, mobileNavigation, navigationGroups, referenceResources, resourcePath, shouldLoadList, tenantActionPath} from './mobileModules';
+import {MobileAppearance} from './MobileAppearance';
+import {mobileForms, moduleLabel, mobileNavigation, navigationGroups, referenceResources, resourcePath, shouldLoadList, tenantActionPath} from './mobileModules';
 
 type Props = {
   base: string;
@@ -94,7 +95,9 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
   const [platform, setPlatform] = useState(false);
   const [page, setPage] = useState('portal');
   const [data, setData] = useState<unknown>(null);
-  const [portalCache, setPortalCache] = useState<Row | null>(null);
+  const [portalCache, setPortalCache] = useState<{tenant:string;row:Row}|null>(null);
+  const pendingSave=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pendingSave.current?.abort(),[]);
   const [references, setReferences] = useState<Record<string, Row[]>>({});
   const [directoryAccess, setDirectoryAccess] = useState<string[]>([]);
   const [brands, setBrands] = useState<SchoolAppearance[]>([]);
@@ -104,6 +107,12 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
   const [portalSection, setPortalSection] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [membershipLoaded,setMembershipLoaded]=useState(false);
+  const [membershipRevision,setMembershipRevision]=useState(0);
+  const [listLoading,setListLoading]=useState(false);
+  const [referencesLoading,setReferencesLoading]=useState(false);
+  const [portalError,setPortalError]=useState('');
+  const [appearanceError,setAppearanceError]=useState('');
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -115,16 +124,16 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
   const navigation = useMemo(() => mobileNavigation(role, directoryAccess, platform), [role, directoryAccess, platform]);
   const searchableGroups = navigationGroups.map(group => ({
     ...group,
-    items: group.items.filter(item => navigation.includes(item) && (!moduleSearch.trim() || `${item} ${group.name}`.toLowerCase().includes(moduleSearch.trim().toLowerCase()))),
+    items: group.items.filter(item => navigation.includes(item) && (!moduleSearch.trim() || `${item} ${moduleLabel(item)} ${group.name}`.toLowerCase().includes(moduleSearch.trim().toLowerCase()))),
   })).filter(group => group.items.length > 0);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    setLoading(true);setMembershipLoaded(false);setError('');
     request<Membership[]>(base, token, '/me/memberships', 'GET', undefined, controller.signal)
       .then(nextMembers => {
         if (controller.signal.aborted) return;
-        setMembers(nextMembers);
+        setMembers(nextMembers);setMembershipLoaded(true);
         if (nextMembers.length) {
           const initial = nextMembers[0];
           setTenant(initial.id);
@@ -148,11 +157,10 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
         if (!controller.signal.aborted) setError(String(reason));
       });
     return () => controller.abort();
-  }, [base, token]);
+  }, [base, token,membershipRevision]);
 
   useEffect(() => {
-    setData(null);
-    setError('');
+    setDirectoryAccess([]);
     if (!tenant || platform || role !== 'TEACHER') {
       setDirectoryAccess([]);
       return;
@@ -165,21 +173,27 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
   }, [base, token, tenant, platform, role, revision]);
 
   useEffect(() => {
-    setBrands([]);
-    setBrandSchool('');
+    setBrands([]);setAppearanceError('');
     if (!tenant || platform) return;
     const controller = new AbortController();
     loadSchoolAppearance(base, token, tenant, isAdmin, controller.signal)
       .then(result => {if (!controller.signal.aborted) setBrands(result.rows)})
-      .catch(() => {if (!controller.signal.aborted) setBrands([])});
+      .catch(reason => {if (!controller.signal.aborted){setBrands([]);setAppearanceError(String(reason));}});
     return () => controller.abort();
   }, [base, token, tenant, platform, isAdmin, revision]);
 
+  useEffect(()=>{
+    setPortalCache(null);setPortalError('');
+    if(!tenant||platform||role!=='TEACHER')return;
+    const c=new AbortController();request<Row>(base,token,tenantPath(tenant,'portal'),'GET',undefined,c.signal).then(row=>{if(!c.signal.aborted&&row.role==='TEACHER')setPortalCache({tenant,row})}).catch(e=>{if(!c.signal.aborted)setPortalError(String(e))});return()=>c.abort();
+  },[base,token,tenant,platform,role,revision]);
   const listEnabled = shouldLoadList(page, role, platform);
   useEffect(() => {
     setData(null);
     setError('');
+    setListLoading(false);
     if (!listEnabled || (!tenant && !platform)) return;
+    setListLoading(true);
     const controller = new AbortController();
     const path = platform
       ? page === 'platform-plans' ? '/platform/plan-versions' : '/platform/metrics'
@@ -190,19 +204,20 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
       .then(result => {
         if (!controller.signal.aborted) {
           setData(result);
-          if (page === 'portal' && result && typeof result === 'object' && !Array.isArray(result)) setPortalCache(result as Row);
+
         }
       })
-      .catch(reason => {if (!controller.signal.aborted) setError(String(reason))});
+      .catch(reason => {if (!controller.signal.aborted) setError(String(reason))}).finally(()=>{if(!controller.signal.aborted)setListLoading(false)});
     return () => controller.abort();
   }, [base, token, tenant, page, platform, revision, listEnabled]);
 
   useEffect(() => {
-    setReferences({});
+    setReferences({});setReferencesLoading(false);
     const spec = mobileForms[page];
     if (!tenant || platform || !spec || (['students', 'staff'].includes(page) && !isAdmin)) return;
     const keys = spec.fields.filter(field => referenceResources[field]);
     if (!keys.length) return;
+    setReferencesLoading(true);
     const controller = new AbortController();
     async function loadReferences() {
       try {
@@ -212,7 +227,7 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
             const resource = referenceResources[field];
             const rows = field === 'submissionId'
               ? await request<Row[]>(base, token, tenantPath(tenant, resourcePath('homework-submissions')), 'GET', undefined, controller.signal)
-              : valueRows(portal[field === 'studentId' && role === 'STUDENT' ? 'children' : resource]);
+              : valueRows(portal[field === 'studentId' && role === 'STUDENT' ? 'children' : resource.replace(/-/g,'_')]);
             return [field, rows] as const;
           }));
           if (!controller.signal.aborted) setReferences(Object.fromEntries(values));
@@ -225,14 +240,15 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
         }
       } catch (reason) {
         if (!controller.signal.aborted) setError(String(reason));
-      }
+      }finally{if(!controller.signal.aborted)setReferencesLoading(false)}
     }
     void loadReferences();
     return () => controller.abort();
   }, [base, token, tenant, page, platform, role, isAdmin, revision]);
 
   async function save(values: Row) {
-    if (busy) return;
+    if (busy||pendingSave.current||referencesLoading||!navigation.includes(page)) return;
+    const controller=new AbortController();pendingSave.current=controller;
     setBusy(true);
     setError('');
     setMessage('');
@@ -253,13 +269,15 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
         : tenantPath(tenant, tenantActionPath(page, tenant, body));
       const method = mobileForms[page]?.method;
       if (!method) throw new Error('This module does not support that action.');
-      const result = await request<Row>(base, token, path, method, body);
+      const result = await request<Row>(base, token, path, method, body,controller.signal);
+      if(controller.signal.aborted)return;
       setMessage(page === 'import-preview' ? JSON.stringify(result) : `Saved successfully${result.id ? ` · ${String(result.id)}` : ''}`);
       setRevision(value => value + 1);
     } catch (reason) {
-      setError(String(reason));
+      if(!controller.signal.aborted)setError(String(reason)+' — Check existing records before retrying.');
     } finally {
-      setBusy(false);
+      if(pendingSave.current===controller)pendingSave.current=null;
+      if(!controller.signal.aborted)setBusy(false);
     }
   }
 
@@ -269,12 +287,14 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
     setPortalSection('');
     setMessage('');
     setError('');
-    setData(null);
+    setData(null);setReferences({});
     setMenuOpen(false);
     setModuleSearch('');
   }
 
   function switchTenant(nextTenant: string) {
+    if(busy||pendingSave.current)return;
+    setBrands([]);setBrandSchool('');setReferences({});setDirectoryAccess([]);setMenuOpen(false);setModuleSearch('');
     setPlatform(false);
     setTenant(nextTenant);
     setPage(members.find(member => member.id === nextTenant)?.role === 'ADMIN' ? 'dashboard' : 'portal');
@@ -289,7 +309,7 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
   const portal = page === 'portal' && data && typeof data === 'object' && !Array.isArray(data) ? data as Row : null;
   const portalChildren = valueRows(portal?.children);
   const pageTitle = portalSection ? nice(portalSection) : page === 'dashboard' ? 'Dashboard' : nice(page);
-  const dedicatedPage = ['ai-assistant', 'operations-assistant', 'audit', 'accounting', 'fee-billing', 'front-office', 'school-engagement', 'student-lifecycle', 'student-credentials', 'question-bank', 'question-papers', 'release-controls', 'students', 'staff'].includes(page);
+  const dedicatedPage = ['ai-assistant', 'operations-assistant', 'audit', 'accounting', 'fee-billing', 'front-office', 'school-engagement', 'student-lifecycle', 'student-credentials', 'question-bank', 'question-papers', 'release-controls', 'students', 'staff','school-branding'].includes(page);
   const academicPage = page === 'student-lifecycle' || page === 'student-credentials' || page === 'question-bank' || page === 'question-papers' ? page : null;
 
   return <ScrollView contentContainerStyle={[styles.container, {backgroundColor: theme.canvas}]} keyboardShouldPersistTaps="handled">
@@ -304,18 +324,24 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
     {loading ? <Text style={styles.muted}>Loading your workspace…</Text> : null}
+    {!loading&&!membershipLoaded&&<MobileButton label="Retry school access" onPress={()=>setMembershipRevision(n=>n+1)}/>}
+    {listLoading&&<Text style={styles.muted}>Loading records from server…</Text>}
+    {appearanceError&&<Text style={styles.muted}>School appearance unavailable. Refresh to retry.</Text>}
 
     <View style={styles.topActions}>
       {members.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow: 0}}>
-        {members.map(member => <MobileButton key={member.id} label={`${member.name}${tenant === member.id && !platform ? ' ✓' : ''}`} secondary={tenant !== member.id || platform} disabled={busy} onPress={() => switchTenant(member.id)}/>)}
+        {members.map(member => <MobileButton key={member.id} label={`${member.name} · ${member.role} · ${member.id.slice(0,8)}${tenant === member.id && !platform ? ' ✓' : ''}`} secondary={tenant !== member.id || platform} disabled={busy} onPress={() => switchTenant(member.id)}/>)}
       </ScrollView> : null}
-      {operator ? <MobileButton label={platform ? 'School workspace' : 'Platform workspace'} secondary onPress={() => {
+      {operator ? <MobileButton label={platform ? 'School workspace' : 'Platform workspace'} secondary disabled={busy} onPress={() => {
+        setBrands([]);setBrandSchool('');setReferences({});setPortalCache(null);setDirectoryAccess([]);setPortalSection('');setMessage('');
         setPlatform(value => !value);
         setPage(platform ? (isAdmin ? 'dashboard' : 'portal') : 'platform-metrics');
         setData(null);
         setError('');
         setRevision(value => value + 1);
       }}/> : null}
+      {brands.length>1&&!platform?<View style={styles.card}><Text style={styles.cardTitle}>School appearance</Text>{brands.map(b=><MobileButton key={b.school_id} label={b.display_name+(activeAppearance(brands,brandSchool)?.school_id===b.school_id?' ✓':'')} secondary disabled={busy} onPress={()=>setBrandSchool(b.school_id)}/>)}</View>:null}
+      <MobileButton label="Refresh workspace" disabled={busy} secondary onPress={()=>setRevision(n=>n+1)}/>
       <MobileButton label={menuOpen ? 'Close modules' : 'Browse modules'} secondary onPress={() => setMenuOpen(value => !value)}/>
       <MobileButton label="Sign out" secondary onPress={onSignOut}/>
     </View>
@@ -326,13 +352,13 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
       {searchableGroups.map(group => <View key={group.name} style={styles.group}>
         <Text style={styles.groupTitle}>{group.name}</Text>
         <View style={styles.moduleGrid}>
-          {group.items.map(item => <MobileButton key={item} label={item.replace(/-/g, ' ')} secondary onPress={() => navigate(item)}/>)}
+          {group.items.map(item => <MobileButton key={item} label={moduleLabel(item)} secondary onPress={() => navigate(item)}/>)}
         </View>
       </View>)}
       {!searchableGroups.length ? <Text style={styles.muted}>No matching modules.</Text> : null}
     </View> : null}
 
-    {!tenant && !platform && !loading ? <View style={styles.card}><Text style={styles.cardTitle}>No school membership</Text><Text style={styles.muted}>Ask your school administrator to grant access.</Text></View> : null}
+    {!tenant && !platform && !loading && membershipLoaded ? <View style={styles.card}><Text style={styles.cardTitle}>No school membership</Text><Text style={styles.muted}>Ask your school administrator to grant access.</Text></View> : null}
 
     {page === 'portal' && portal && !portalSection
       ? <PortalOverview data={portal} onSelect={setPortalSection}/>
@@ -347,7 +373,8 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
         </View>
       : null}
 
-    {page === 'notifications' && tenant ? <NotificationPreferences base={base} token={token} tenant={tenant}/> : null}
+    {page==='school-branding'&&tenant&&isAdmin&&!platform&&<MobileAppearance key={tenant} base={base} token={token} tenant={tenant} onSaved={()=>setRevision(n=>n+1)}/>}
+    {page === 'notifications' && tenant ? <NotificationPreferences key={tenant} base={base} token={token} tenant={tenant}/> : null}
     {page === 'audit' && tenant ? <MobileAuditTools key={tenant} base={base} token={token} tenant={tenant}/> : null}
     {(page === 'students' || page === 'staff') && tenant ? <MobileDirectory
       key={`${tenant}:${page}`}
@@ -358,9 +385,10 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
       revision={revision}
     /> : null}
     {(page === 'students' || page === 'staff') && isAdmin ? <MobileModuleScreen
+      key={tenant+':'+page}
       page={page}
       data={null}
-      busy={busy}
+      busy={busy||referencesLoading}
       references={references}
       onSave={save}
       onRefresh={() => setRevision(value => value + 1)}
@@ -416,15 +444,16 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
       role={role || ''}
       platform={platform}
     /> : null}
-    {['homework', 'homework-feedback'].includes(page) && role === 'TEACHER' && portalCache
+    {['homework','homework-feedback'].includes(page)&&role==='TEACHER'&&!portalCache&&<View style={styles.card}><Text>{portalError||'Loading assigned classes and submissions…'}</Text><MobileButton label="Refresh teacher records" secondary onPress={()=>setRevision(n=>n+1)}/></View>}
+    {['homework', 'homework-feedback'].includes(page) && role === 'TEACHER' && portalCache?.tenant===tenant
       ? <TeacherHomework
-          key={`${tenant}:${page}`}
+          key={`${tenant}:${page}:${revision}`}
           accent={accent}
           base={base}
           token={token}
           tenant={tenant}
           mode={page === 'homework' ? 'publish' : 'feedback'}
-          portal={portalCache}
+          portal={portalCache.row}
           disabled={busy}
           onSaved={() => setRevision(value => value + 1)}
         />
@@ -442,9 +471,10 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
 
     {!dedicatedPage && !(page === 'portal' && portal) && !(page === 'homework' && role === 'TEACHER') && !(page === 'homework-feedback' && role === 'TEACHER') && page !== 'dashboard'
       ? <MobileModuleScreen
+          key={tenant+':'+platform+':'+page}
           page={portalSection ? 'portal' : page}
           data={data}
-          busy={busy}
+          busy={busy||referencesLoading||listLoading}
           references={references}
           onSave={save}
           onRefresh={() => setRevision(value => value + 1)}

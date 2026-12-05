@@ -20,7 +20,8 @@ function ActionButton({label, onPress, disabled = false}: {label: string; onPres
 }
 
 export default function App() {
-  const discovery = Auth.useAutoDiscovery(issuer);
+  const [discovery,setDiscovery]=useState<Auth.DiscoveryDocument|null>(null);
+  const [discoveryAttempt,setDiscoveryAttempt]=useState(0);
   const [authRequest, response, prompt] = Auth.useAuthRequest({
     clientId: client,
     redirectUri,
@@ -33,6 +34,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [expires, setExpires] = useState(0);
   const seenCode = useRef('');
+  useEffect(()=>{let active=true;setDiscovery(null);setError('');Auth.fetchDiscoveryAsync(issuer).then(d=>{if(active)setDiscovery(d)}).catch(()=>{if(active)setError('Cannot reach the identity server. Verify Keycloak, EXPO_PUBLIC_OIDC_ISSUER and emulator networking.');});return()=>{active=false}},[discoveryAttempt]);
 
   useEffect(() => {
     if (response?.type !== 'success' || !discovery || !authRequest?.codeVerifier) return;
@@ -91,8 +93,9 @@ export default function App() {
     <ActionButton
       label={busy ? 'Signing in…' : 'Sign in securely'}
       disabled={!authRequest || busy}
-      onPress={() => {setError(''); void prompt()}}
+      onPress={() => {setError('');setBusy(true);void prompt().catch(()=>setError('Unable to open sign-in. Check identity connectivity.')).finally(()=>setBusy(false))}}
     />
+    {!discovery&&<ActionButton label="Retry identity connection" disabled={busy} onPress={()=>setDiscoveryAttempt(n=>n+1)}/>}
   </ScrollView>;
 }
 

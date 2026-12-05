@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {display, type Row} from '../../packages/shared/api';
 import {filterRows} from '../../packages/shared/view';
 import {mobileForms, moduleLabel, referenceResources, type FormSpec} from './mobileModules';
@@ -147,7 +147,7 @@ function Form({page, references, busy, onSave}: {
     <Pressable
       accessibilityRole="button"
       disabled={busy || spec.fields.some(field => required(field) && !values[field]?.trim())}
-      onPress={() => onSave(values)}
+      onPress={() => {if(page==='import-preview')onSave(values);else Alert.alert('Confirm record','Review the entered values before saving. Check existing records before retrying a failed request.',[{text:'Cancel',style:'cancel'},{text:'Save',onPress:()=>onSave(values)}]);}}
       style={[styles.button, (busy || spec.fields.some(field => required(field) && !values[field]?.trim())) && styles.disabled]}
     >
       <Text style={styles.buttonText}>{busy ? 'Saving…' : page === 'import-preview' ? 'Preview import' : page === 'import-commit' ? 'Commit import' : 'Save record'}</Text>

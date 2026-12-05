@@ -10,6 +10,6 @@ java -cp "$tmp" ReleaseChecks
 java -cp "$tmp" TokenChecks
 java -Djava.awt.headless=true -cp "$tmp" ReportChecks "${REPORT_FIXTURE:-$tmp/sample.pdf}"
 java -cp "$tmp" ParseJava backend/src
-tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --outDir "$tmp/client" packages/shared/api.ts packages/shared/view.ts packages/shared/logout.ts
-EDU_CLIENT_JS="$tmp/client/api.js" node --test tests/client.cjs
+tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --rootDir . --outDir "$tmp/client" packages/shared/api.ts packages/shared/view.ts packages/shared/logout.ts apps/mobile/mobileModules.ts
+EDU_MOBILE_JS="$tmp/client/apps/mobile/mobileModules.js" EDU_CLIENT_JS="$tmp/client/packages/shared/api.js" node --test tests/client.cjs
 python3 tests/static_checks.py

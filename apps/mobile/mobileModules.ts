@@ -112,6 +112,7 @@ export function actionPath(page: string, body: Row): string {
 }
 
 export function mobileNavigation(role: string | undefined, directoryAccess: string[], platform: boolean): string[] {
+  if (!platform&&!['ADMIN','TEACHER','PARENT','STUDENT'].includes(role||''))return [];
   if (platform) return ['platform-metrics', 'platform-create', 'platform-status', 'platform-plans', 'platform-assign-plan', 'release-controls'];
   const admin = role === 'ADMIN';
   let pages = admin
@@ -172,7 +173,7 @@ export const noList = new Set([
 export function shouldLoadList(page: string, role: string | undefined, platform: boolean): boolean {
   if (platform) return page === 'platform-metrics' || page === 'platform-plans';
   if (page === 'students' || page === 'staff') return false;
-  if (['accounting', 'question-papers', 'student-credentials', 'question-bank', 'student-lifecycle', 'ai-assistant', 'operations-assistant', 'audit', 'release-controls', 'school-engagement', 'fee-billing', 'front-office'].includes(page)) return false;
+  if (['accounting', 'question-papers', 'student-credentials', 'question-bank', 'student-lifecycle', 'ai-assistant', 'operations-assistant', 'audit', 'release-controls', 'school-engagement', 'fee-billing', 'front-office','school-branding'].includes(page)) return false;
   return !noList.has(page) && (role === 'ADMIN' || page === 'portal' || ['homework-submissions', 'period-attendance', 'notifications'].includes(page));
 }
 
