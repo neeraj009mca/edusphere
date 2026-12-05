@@ -340,6 +340,7 @@ export function MobileWorkspace({base, token, onSignOut}: Props) {
         setError('');
         setRevision(value => value + 1);
       }}/> : null}
+      {brands.length>1&&!platform?<View style={styles.card}><Text style={styles.cardTitle}>School appearance</Text>{brands.map(b=><MobileButton key={b.school_id} label={b.display_name+(activeAppearance(brands,brandSchool)?.school_id===b.school_id?' ✓':'')} secondary disabled={busy} onPress={()=>setBrandSchool(b.school_id)}/>)}</View>:null}
       <MobileButton label="Refresh workspace" disabled={busy} secondary onPress={()=>setRevision(n=>n+1)}/>
       <MobileButton label={menuOpen ? 'Close modules' : 'Browse modules'} secondary onPress={() => setMenuOpen(value => !value)}/>
       <MobileButton label="Sign out" secondary onPress={onSignOut}/>

@@ -1039,6 +1039,6 @@ check(stored("select count(*) from students where tenant_id='"+life_t+"' and id=
 check(stored("select count(*) from student_credentials where tenant_id='"+life_t+"' and id='"+cid+"'")=='1','Credential stored in PostgreSQL')
 check(stored("select count(*) from question_papers where tenant_id='"+life_t+"' and id='"+paper['requestId']+"'")=='1','Question paper stored in PostgreSQL')
 check(stored("select count(*) from ledger_journals where tenant_id='"+life_t+"' and school_id='"+life_school+"'")=='2','Both ledger entries stored in PostgreSQL')
-check(any(r['id']==life_student and r['name']=='Updated Student' for r in http(path(life_t,'directory/students')+'?limit=200&offset=0',a)['rows']),'Mobile directory reads persisted student')
+check(any(r['id']==life_student and r['name']=='Updated Student' for r in http(path(life_t,'directory/students')+'?limit=100&offset=0',a)['rows']),'Mobile directory reads persisted student')
 check(any(r['id']==paper['requestId'] for r in http(papers,t)['papers']),'Mobile paper list reads persisted paper')
 print(f'Integration suite including direct persistence checks: {passed} assertions passed')
