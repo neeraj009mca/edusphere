@@ -108,6 +108,11 @@ public class ExportController {
   add(out,new Dataset("credential_revocations","tenant_id,credential_id,reason,actor,created_at","credential_id","tenant_id=?",1));
   add(out,new Dataset("question_versions","tenant_id,id,question_key,version,school_id,class_id,subject_id,kind,difficulty,topic,prompt,answer,marks,actor,created_at","id","tenant_id=?",1));
   add(out,new Dataset("question_reviews","tenant_id,version_id,decision,reason,actor,created_at","version_id","tenant_id=?",1));
+  add(out,new Dataset("ledger_accounts","tenant_id,id,school_id,code,name,kind,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("ledger_journals","tenant_id,id,school_id,posted_on,debit_account,credit_account,amount_minor,reference,memo,reversal_of,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("ledger_closures","tenant_id,id,school_id,closed_through,reason,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("question_papers","tenant_id,id,school_id,class_id,subject_id,title,duration_minutes,instructions,total_marks,actor,created_at","id","tenant_id=?",1));
+  add(out,new Dataset("question_paper_items","tenant_id,id,paper_id,version_id,position","id","tenant_id=?",1));
   return Collections.unmodifiableMap(out);
  }
  public ExportController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}

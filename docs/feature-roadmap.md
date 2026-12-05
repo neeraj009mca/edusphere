@@ -13,7 +13,7 @@ Source assessment against 0.6.x; no item is commercially accepted until its end-
 | LMS-02 | Video classes and recorded lectures | P2 | Provider-neutral meeting links, protected recordings, consent and accessibility |
 | LMS-03 | Assignment management enhancements | P1 | Existing homework/submissions; drafts, attachments, deadlines, rubrics, resubmissions |
 | LMS-04 | Online examinations | P1 | Existing exam/marks; timed attempts, autosave and server-enforced availability |
-| LMS-05 | Question bank management | P1 | V28 class-scoped versioned questions, topic, difficulty, model answer and admin review; structured MCQ options, paper assembly and advanced tagging remain |
+| LMS-05 | Question bank management | P1 | V28 class-scoped versioned questions, topic, difficulty, model answer and admin review; V29 reviewed question paper assembly and separate marking guide; structured MCQ options and advanced tagging remain |
 | LMS-06 | Automated grading | P1 | Existing grading schemes; deterministic objective marking, manual rubric review and appeal |
 | LMS-07 | Learning progress tracking | P1 | Published marks/portal; course completion and competency dashboards |
 | LMS-08 | Digital certificates | P1 | Numbered course completion certificate, revoke/reissue and verification |
@@ -25,7 +25,7 @@ Source assessment against 0.6.x; no item is commercially accepted until its end-
 | ACD-06 | Competency-based assessments | P1 | Versioned rubric and outcomes with teacher review |
 | FIN-01 | Automated recurring fee collection | P0 | Existing reviewed monthly invoice generation; scheduler with idempotency and pause |
 | FIN-02 | UPI AutoPay and payment mandates | P0 | Existing hosted payments; provider sandbox mandates, explicit consent, revocation and reconciliation |
-| FIN-03 | Advanced accounting and ledger | P0 | Immutable balanced journals, chart of accounts, reversals, period close |
+| FIN-03 | Advanced accounting and ledger | P0 | V29 school-scoped chart of accounts, immutable balanced two-leg manual journals, trial balance, reversals and period close; multi-leg and automated subledger posting, statutory statements remain |
 | FIN-04 | Bank reconciliation | P1 | Import statement, match proposals, approval and reconciliation history |
 | FIN-05 | Expense and budget management | P1 | Approval, cost centers, budget vs actual and ledger posting |
 | FIN-06 | Vendor and purchase management | P1 | Existing suppliers and POs; receipts, invoices, three-way match |
