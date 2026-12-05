@@ -159,9 +159,9 @@ function FrontOffice({base, token, tenant}: Omit<Props, 'page' | 'role'>) {
     <Tabs active={tab} disabled={busy} items={[['visits', 'Visitor register'], ['inquiries', 'Admission inquiries']]}
       onSelect={key => {setTab(key); setForm({}); setSelected(''); setHistory(null); setError(''); setMessage('');}}/>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {message ? <Text accessibilityRole="status" style={styles.success}>{message}</Text> : null}
-    {busy ? <Text accessibilityRole="status" style={styles.note}>Saving or loading…</Text> : null}
-    {!data ? <Text accessibilityRole="status" style={styles.note}>Front office unavailable or loading.</Text> : tab === 'visits' ? <>
+    {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+    {busy ? <Text accessibilityLiveRegion="polite" style={styles.note}>Saving or loading…</Text> : null}
+    {!data ? <Text accessibilityLiveRegion="polite" style={styles.note}>Front office unavailable or loading.</Text> : tab === 'visits' ? <>
       <Text accessibilityRole="header" style={styles.heading}>Check in a visitor</Text>
       <Choice label="School" rows={data.schools} selected={form.schoolId || ''} disabled={busy} onSelect={id => set('schoolId', id)}/>
       <Field label="Visitor name" value={form.visitorName || ''} disabled={busy} onChange={text => set('visitorName', text)}/>
@@ -294,9 +294,9 @@ function Engagement({base, token, tenant, role}: Omit<Props, 'page'>) {
     <Button label="Refresh services" secondary disabled={busy} onPress={() => setRevision(current => current + 1)}/>
     <Tabs active={tab} disabled={busy} items={tabs} onSelect={key => {setTab(key); setForm({}); setProfile(null); setError(''); setMessage(''); setDecision(null);}}/>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {message ? <Text accessibilityRole="status" style={styles.success}>{message}</Text> : null}
-    {busy ? <Text accessibilityRole="status" style={styles.note}>Saving or loading…</Text> : null}
-    {!data ? <Text accessibilityRole="status" style={styles.note}>Services unavailable or loading.</Text> : <>
+    {message ? <Text accessibilityLiveRegion="polite" style={styles.success}>{message}</Text> : null}
+    {busy ? <Text accessibilityLiveRegion="polite" style={styles.note}>Saving or loading…</Text> : null}
+    {!data ? <Text accessibilityLiveRegion="polite" style={styles.note}>Services unavailable or loading.</Text> : <>
       {tab === 'calendar' ? <>
         <Text accessibilityRole="header" style={styles.heading}>School events and holidays</Text>
         {admin ? <View style={styles.panel}>

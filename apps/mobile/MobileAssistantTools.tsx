@@ -172,8 +172,8 @@ function OperationsAssistant({base, token, tenant, org, nav, onNavigate}: Worksp
   useEffect(() => () => pending.current?.abort(), []);
 
   function add(author: Message['author'], text: string, page?: string, label?: string) {
-    sequence.current += 1;
-    setMessages(current => [...current.slice(-15), {id: sequence.current, author, text, page, label}]);
+    const id = ++sequence.current;
+    setMessages(current => [...current.slice(-15), {id, author, text, page, label}]);
   }
 
   async function ask(input: string) {
