@@ -980,3 +980,5 @@ http(qb,t,'POST',{**revision,'requestId':str(uuid.uuid4())},409)
 check({q['version'] for q in http(qb,a)['rows']}=={1,2},'Original question version preserved')
 check(not http(path(tb,'question-bank'),b)['rows'],'Question bank tenant isolation')
 print(f'Integration suite including credentials and question bank: {passed} assertions passed')
+
+add(tb,b,'subjects',{'schoolId':sb,'name':'Browser credential mathematics','code':'BROWSER-MATH'})

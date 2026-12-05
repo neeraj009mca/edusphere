@@ -15,7 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class CredentialController {
  private final JdbcTemplate db;private final TenantService scope;
  public CredentialController(JdbcTemplate db,TenantService scope){this.db=db;this.scope=scope;}
- private static final String SELECT="select c.*,r.created_at revoked_at,case when r.credential_id is not null then 'REVOKED' when c.expires_on<(now() at time zone 'Asia/Kolkata')::date then 'EXPIRED' else 'VALID' end status from student_credentials c left join credential_revocations r on r.tenant_id=c.tenant_id and r.credential_id=c.id ";
+ private static final String SELECT="select c.id,c.student_id,c.school_id,c.kind,c.school_name,c.student_name,c.admission_no,c.class_name,c.academic_year,c.issued_on,c.expires_on,c.purpose,c.created_at,r.created_at revoked_at,case when r.credential_id is not null then 'REVOKED' when c.expires_on<(now() at time zone 'Asia/Kolkata')::date then 'EXPIRED' else 'VALID' end status from student_credentials c left join credential_revocations r on r.tenant_id=c.tenant_id and r.credential_id=c.id ";
  private static ResponseEntity<?> ok(Object body){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);}
  private static ResponseStatusException conflict(String reason){return new ResponseStatusException(HttpStatus.CONFLICT,reason);}
  private Map<String,Object> one(String sql,Object... args){var rows=db.queryForList(sql,args);if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Credential record unavailable");return rows.getFirst();}
