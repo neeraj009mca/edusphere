@@ -841,7 +841,7 @@ check(not http(path(tb,'front-office'),b)['inquiries'],'Inquiry data tenant isol
 catalog=path(tc,'export/catalog')
 http(catalog,b,expected=403);http(catalog,t,expected=403)
 datasets={r['resource']:r for r in http(catalog,a)['datasets']}
-check(len(datasets)==87,'Complete logical export dataset catalog')
+check(len(datasets)==91,'Complete logical export dataset catalog')
 check('content' not in datasets['student-documents']['columns'] and 'object_version' not in datasets['student-documents']['columns'] and 'checkout_url' not in datasets['hosted-checkouts']['columns'],'Sensitive storage and checkout fields excluded')
 export=path(tc,'export/records')
 check(len(http(export+'/students',a)['rows'])==1,'Export students scoped')
@@ -936,3 +936,49 @@ http(review_url,a,'POST',{**review,'requestId':str(uuid.uuid4()),'decision':'REJ
 check(len(http(review_url,a))==2,'Superseding review preserves previous evidence')
 check(http(life,a)['documents'][0]['decision']=='REJECTED','Latest document decision shown')
 print(f'Integration suite including student lifecycle: {passed} assertions passed')
+
+# V28: immutable credentials and scoped question review.
+for who,role in [(t,'TEACHER'),(p,'PARENT'),(st,'STUDENT')]:
+ http(path(life_t,'memberships'),a,'PUT',{'subject':subject(who),'role':role,'active':'true'})
+http(path(life_t,'teacher-classes'),a,'POST',{'subject':subject(t),'classId':new_class})
+for who in [p,st]:http(path(life_t,'student-access'),a,'POST',{'subject':subject(who),'studentId':life_student})
+cred=path(life_t,'student-credentials')
+issue={'requestId':str(uuid.uuid4()),'studentId':life_student,'kind':'BONAFIDE','expiresOn':str(life_today+timedelta(days=90)),'purpose':'Synthetic enrollment evidence'}
+http(cred,t,expected=403);http(cred,b,expected=403);http(cred,p,'POST',issue,403)
+http(cred,a,'POST',{**issue,'studentId':z},404)
+http(cred,a,'POST',{**issue,'expiresOn':str(life_today-timedelta(days=1))},400)
+check(not http(cred,a,'POST',issue)['replayed'],'Credential issued once')
+check(http(cred,a,'POST',issue)['replayed'],'Credential exact replay')
+http(cred,a,'POST',{**issue,'purpose':'Different'},409)
+cid=issue['requestId']
+check(http(cred+'/'+cid,p)['status']=='VALID','Linked parent can verify')
+check(http(cred+'/'+cid,st)['student_name']=='Synthetic Student','Linked student credential snapshot')
+http(path(life_t,'students/'+life_student),a,'PUT',{'name':'Updated Student'})
+check(http(cred+'/'+cid,a)['student_name']=='Synthetic Student','Issued snapshot immutable')
+pdf(cred+'/'+cid+'/download',p)
+http(cred+'/'+cid+'/revoke',p,'POST',{'reason':'Forbidden'},403)
+http(cred+'/'+cid+'/revoke',a,'POST',{'reason':'Synthetic replacement'})
+check(http(cred+'/'+cid,st)['status']=='REVOKED','Revocation visible to linked student')
+http(cred+'/'+cid+'/download',p,expected=409)
+check(not http(path(tb,'student-credentials'),b)['credentials'],'Credential tenant isolation')
+qb=path(life_t,'question-bank')
+sub=add(life_t,a,'subjects',{'schoolId':life_school,'name':'Mathematics','code':'MATH'})
+question={'requestId':str(uuid.uuid4()),'classId':new_class,'subjectId':sub,'kind':'DESCRIPTIVE','difficulty':'MEDIUM','topic':'Arithmetic','prompt':'Explain addition.','answer':'Combine quantities.','marks':5}
+http(qb,p,expected=403);http(qb,st,expected=403);http(qb,b,expected=403)
+http(qb,t,'POST',{**question,'classId':old_class},403)
+http(qb,t,'POST',{**question,'marks':0},400)
+check(not http(qb,t,'POST',question)['replayed'],'Assigned teacher authors version')
+check(http(qb,t,'POST',question)['replayed'],'Question exact replay')
+qid=question['requestId']
+http(qb+'/'+qid+'/review',t,'POST',{'decision':'APPROVED','reason':'Forbidden'},403)
+http(qb+'/'+qid+'/review',a,'POST',{'decision':'APPROVED','reason':'Reviewed model answer'})
+check(http(qb,t)['rows'][0]['decision']=='APPROVED','Reviewed question available to assigned teacher')
+revision={**question,'requestId':str(uuid.uuid4()),'previousVersionId':qid,'prompt':'Explain addition with an example.'}
+http(qb,t,'POST',revision)
+check(http(qb,t,'POST',revision)['replayed'],'Question revision replay')
+http(qb,t,'POST',{**revision,'requestId':str(uuid.uuid4())},409)
+check({q['version'] for q in http(qb,a)['rows']}=={1,2},'Original question version preserved')
+check(not http(path(tb,'question-bank'),b)['rows'],'Question bank tenant isolation')
+print(f'Integration suite including credentials and question bank: {passed} assertions passed')
+
+add(tb,b,'subjects',{'schoolId':sb,'name':'Browser credential mathematics','code':'BROWSER-MATH'})

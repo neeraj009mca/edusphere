@@ -10,13 +10,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "expo": "58.1.0",
-    "react": "19.3.0",
-    "react-native": "0.88.1",
+    "expo": "58.1.1",
     "expo-auth-session": "~58.0.20",
     "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.22",
     "expo-web-browser": "~58.1.0",
-    "expo-dev-client": "~58.0.22"
+    "react": "19.3.0",
+    "react-native": "0.88.1"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",

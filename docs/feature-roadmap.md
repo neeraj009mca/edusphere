@@ -5,15 +5,15 @@ Source assessment against 0.6.x; no item is commercially accepted until its end-
 |---|---|---|---|
 | ST-01 | Online admission portal | P1 | Internal application and CRM exist; public form with scoped invitation, abuse prevention, consent and applicant status |
 | ST-02 | Student promotion and graduation automation | P1 | Reviewed batch promotion in V27; graduation/withdrawal, enrollment intervals, outstanding obligation checks and alumni transition remain |
-| ST-03 | Transfer and migration certificates | P1 | Authorized numbered issuance, immutable snapshots, revocation and verification |
-| ST-04 | Digital student identity cards | P1 | Minimal printable credential, expiry, revocation and authorized QR verification |
+| ST-03 | Transfer and migration certificates | P1 | V28 bonafide certificates and student identity credentials with immutable snapshots, expiry and authorized verification; transfer/migration certificate issuance remains |
+| ST-04 | Digital student identity cards | P1 | V28 printable student identity credential, expiry, revocation and authenticated status verification; photo/design templates and QR verification remain |
 | ST-05 | Student document verification | P1 | V27 administrator evidence/review history; independent verification and access review remain |
 | ST-06 | Alumni management | P2 | Opt-in alumni directory, preferences, consent and retention |
 | LMS-01 | Online courses and learning materials | P1 | Course, module and content enrollment; private scanned attachments and role access |
 | LMS-02 | Video classes and recorded lectures | P2 | Provider-neutral meeting links, protected recordings, consent and accessibility |
 | LMS-03 | Assignment management enhancements | P1 | Existing homework/submissions; drafts, attachments, deadlines, rubrics, resubmissions |
 | LMS-04 | Online examinations | P1 | Existing exam/marks; timed attempts, autosave and server-enforced availability |
-| LMS-05 | Question bank management | P1 | Versioned questions, tags, difficulty, review and authorized selection |
+| LMS-05 | Question bank management | P1 | V28 class-scoped versioned questions, topic, difficulty, model answer and admin review; structured MCQ options, paper assembly and advanced tagging remain |
 | LMS-06 | Automated grading | P1 | Existing grading schemes; deterministic objective marking, manual rubric review and appeal |
 | LMS-07 | Learning progress tracking | P1 | Published marks/portal; course completion and competency dashboards |
 | LMS-08 | Digital certificates | P1 | Numbered course completion certificate, revoke/reissue and verification |

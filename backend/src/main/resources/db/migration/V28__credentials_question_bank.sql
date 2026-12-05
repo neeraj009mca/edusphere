@@ -1,0 +1,23 @@
+-- Immutable student credentials, revocations and reviewed question versions.
+CREATE TABLE student_credentials(tenant_id uuid NOT NULL,id uuid NOT NULL,student_id uuid NOT NULL,school_id uuid NOT NULL,kind varchar(20) NOT NULL CHECK(kind IN ('BONAFIDE','STUDENT_ID')),school_name varchar(150) NOT NULL,student_name varchar(150) NOT NULL,admission_no varchar(40) NOT NULL,class_name varchar(100) NOT NULL,academic_year varchar(30) NOT NULL,issued_on date NOT NULL,expires_on date NOT NULL,purpose varchar(200) NOT NULL,actor varchar(255) NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,id),FOREIGN KEY(tenant_id,student_id) REFERENCES students(tenant_id,id),FOREIGN KEY(tenant_id,school_id) REFERENCES schools(tenant_id,id),CHECK(expires_on>=issued_on AND expires_on<=issued_on+366));
+ALTER TABLE student_credentials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_credentials FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard ON student_credentials USING (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid);
+GRANT SELECT,INSERT ON student_credentials TO edu_app;
+CREATE TABLE credential_revocations(tenant_id uuid NOT NULL,credential_id uuid NOT NULL,reason varchar(500) NOT NULL,actor varchar(255) NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,credential_id),FOREIGN KEY(tenant_id,credential_id) REFERENCES student_credentials(tenant_id,id));
+ALTER TABLE credential_revocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE credential_revocations FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard ON credential_revocations USING (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid);
+GRANT SELECT,INSERT ON credential_revocations TO edu_app;
+CREATE TABLE question_versions(tenant_id uuid NOT NULL,id uuid NOT NULL,question_key uuid NOT NULL,version integer NOT NULL CHECK(version>0),school_id uuid NOT NULL,class_id uuid NOT NULL,subject_id uuid NOT NULL,kind varchar(16) NOT NULL CHECK(kind IN ('OBJECTIVE','DESCRIPTIVE')),difficulty varchar(12) NOT NULL CHECK(difficulty IN ('EASY','MEDIUM','HARD')),topic varchar(120) NOT NULL,prompt varchar(2000) NOT NULL,answer varchar(2000) NOT NULL,marks integer NOT NULL CHECK(marks BETWEEN 1 AND 100),actor varchar(255) NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,id),UNIQUE(tenant_id,question_key,version),FOREIGN KEY(tenant_id,school_id,class_id) REFERENCES classes(tenant_id,school_id,id),FOREIGN KEY(tenant_id,school_id,subject_id) REFERENCES subjects(tenant_id,school_id,id));
+ALTER TABLE question_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE question_versions FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard ON question_versions USING (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid);
+GRANT SELECT,INSERT ON question_versions TO edu_app;
+CREATE TABLE question_reviews(tenant_id uuid NOT NULL,version_id uuid NOT NULL,decision varchar(12) NOT NULL CHECK(decision IN ('APPROVED','REJECTED')),reason varchar(500) NOT NULL,actor varchar(255) NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,version_id),FOREIGN KEY(tenant_id,version_id) REFERENCES question_versions(tenant_id,id));
+ALTER TABLE question_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE question_reviews FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard ON question_reviews USING (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid) WITH CHECK (tenant_id = nullif(current_setting('edu.tenant',true),'')::uuid);
+GRANT SELECT,INSERT ON question_reviews TO edu_app;
+CREATE INDEX credential_student_history ON student_credentials(tenant_id,student_id,created_at DESC,id DESC);
+CREATE INDEX question_class_history ON question_versions(tenant_id,class_id,created_at DESC,id DESC);
