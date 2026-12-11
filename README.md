@@ -32,6 +32,8 @@ See the [feature roadmap](docs/feature-roadmap.md) and [student lifecycle increm
 
 The optional [generative AI assistant](docs/generative-ai.md) supports approved role-specific topics, AI-generated aggregate reports, usage tracking and optional pgvector retrieval. Disabled by default.
 
+The opt-in [MCP integration for AI assistant](docs/mcp-assistant.md) adds administrator student search, attendance/fee lookups, and previewed student name updates. Existing behavior is retained when MCP is not configured.
+
 ## Operations assistant
 
 Administrators can ask about enrollment, attendance, and fee totals in the web workspace. An optional [MCP server and reporting skill](docs/operations-mcp.md) support the same aggregate reporting workflow in compatible local tools.

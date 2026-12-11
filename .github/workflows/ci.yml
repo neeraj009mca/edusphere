@@ -6,6 +6,27 @@ concurrency:
   group: edusphere-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  mcp-assistant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify existing stdio and internal HTTP MCP transports
+        run: npm ci --prefix integrations/mcp --no-audit --no-fund && npm test --prefix integrations/mcp
+      - name: Build web and verify assistant record workflows
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run dev > /tmp/edusphere-mcp-vite.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://localhost:5173 >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:5173 >/dev/null
+          cp ../../tests/assistant-records-browser.mjs ./assistant-records-browser.mjs
+          node assistant-records-browser.mjs
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 40
