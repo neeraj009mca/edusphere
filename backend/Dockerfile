@@ -2,7 +2,17 @@ FROM maven:3.9.11-eclipse-temurin-25 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY src src
-RUN mvn -B -DskipTests package
+RUN set -eu; \
+    attempt=1; \
+    until mvn -B \
+        -Dmaven.wagon.http.retryHandler.count=5 \
+        -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+        -DskipTests package; do \
+      if [ "$attempt" -ge 3 ]; then exit 1; fi; \
+      echo "Maven dependency resolution failed (attempt $attempt/3); retrying in 10 seconds"; \
+      attempt=$((attempt + 1)); \
+      sleep 10; \
+    done
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 # Keep the same signed Ubuntu repositories and package set; use TLS instead of
