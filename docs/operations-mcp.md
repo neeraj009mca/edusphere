@@ -15,6 +15,10 @@ formats a management brief using the template in its `assets` directory. The
 server exposes the same template as the static MCP resource
 `edusphere://templates/operations-brief`.
 
+The **AI assistant** can also use the new private HTTP MCP adapter for aggregate
+reports and administrator record tools. See [setup and verification](mcp-assistant.md).
+The existing Operations assistant is unchanged and still does not require MCP.
+
 ## Try it with synthetic data
 
 From the repository root, on Node.js 22.13 or later:
@@ -47,11 +51,16 @@ them, or place them in command arguments. Only use an approved sandbox and data
 policy for the MCP host: tool results become visible to the host and may be
 retained there.
 
-The local process listens on no network port. It only calls the fixed dashboard
-GET, rejects redirects, and projects eight aggregate fields. The API checks
-administrator membership and tenant status on every call. Denied access or an
-expired token returns an error, never synthetic figures. This is an engineering
-preview with no hosted MCP endpoint, credential refresh, or production rollout.
+The stdio process listens on no network port. Alongside the dashboard tool it now
+exposes bounded student search, student details, attendance and fee reads through
+fixed API routes. The API checks the user's membership, role, grants where
+applicable, and tenant status on every call. Denied access or an expired token
+returns an error, never synthetic figures. Demo mode remains aggregate-only.
+Name updates require `EDUSPHERE_MCP_ALLOW_WRITES=true`, the exact previous name,
+and `confirm:true`; the host must obtain the user's confirmation before calling
+the update tool. HTTP access uses a separate internal-only listener described in
+the setup guide. There is no public hosted endpoint, credential refresh, or
+production rollout.
 
 ## What the numbers mean
 

@@ -11,4 +11,12 @@ The existing rule-based Operations assistant and optional local MCP server remai
 
 ## Security and limitations
 Only predefined topics and follow-ups are accepted: no arbitrary prompt, names or uploaded documents go to the provider. No tenant identity, actor ID, raw records or credentials are included in prompts. Administrator aggregate figures come from tenant-scoped SQL, limited by topic. Provider calls occur outside the tenant transaction; authorization is checked again before returning. Usage and audit events record request metadata, not text. Responses are plain text and advisory, not commands or student decisions. No provider fallback or automatic retries by the application. External provider SDK behavior and billing must be verified in the sandbox.
-The existing MCP server remains a separate read-only client integration; this pilot does not wire an LLM-controlled MCP tool loop into the backend. It uses the same dashboard data contract via a deterministic authorized read. No production deployment, live provider verification, persistent conversation history, semantic embeddings, school-document ingestion, streaming, or individual record access is claimed.
+With the optional [internal MCP adapter](mcp-assistant.md) enabled for a tenant,
+administrator reports retrieve their topic-filtered aggregate context through
+MCP. Without it, the existing direct dashboard read remains in use. A separate
+School records panel in AI assistant lets administrators search students, read
+attendance and fees, and preview/confirm student name updates. These record
+results are displayed directly and never included in model prompts. This is a
+user-directed tool workflow, not an unrestricted LLM-controlled mutation loop.
+No production deployment, live provider verification, persistent conversation
+history, semantic embeddings, school-document ingestion, or streaming is claimed.

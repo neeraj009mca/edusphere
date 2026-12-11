@@ -1,0 +1,21 @@
+# Opt-in internal adapter. Existing compose.yaml remains unchanged.
+services:
+  api:
+    environment:
+      MCP_ORIGIN: http://mcp:3001
+      MCP_SHARED_KEY: ${MCP_SHARED_KEY:?Set a private MCP_SHARED_KEY of at least 32 characters}
+      MCP_TENANTS: ${MCP_TENANTS:?Set the approved sandbox tenant UUIDs}
+      MCP_ALLOW_WRITES: ${MCP_ALLOW_WRITES:-false}
+      MCP_ALLOW_INSECURE_HTTP: 'true'
+  mcp:
+    build:
+      context: .
+      dockerfile: integrations/mcp/Dockerfile
+    environment:
+      EDUSPHERE_MCP_HOST: 0.0.0.0
+      EDUSPHERE_MCP_ALLOWED_HOSTS: mcp
+      EDUSPHERE_MCP_API_ORIGIN: http://api:8080
+      EDUSPHERE_MCP_ALLOW_INSECURE_HTTP: 'true'
+      EDUSPHERE_MCP_SHARED_KEY: ${MCP_SHARED_KEY:?Set a private MCP_SHARED_KEY of at least 32 characters}
+      EDUSPHERE_MCP_ALLOW_WRITES: ${MCP_ALLOW_WRITES:-false}
+    # No published port: only the API service connects to this adapter.

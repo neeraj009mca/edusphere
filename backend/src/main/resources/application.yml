@@ -60,6 +60,11 @@ management:
       exposure:
         include: health
 edusphere:
+  mcp-origin: ${MCP_ORIGIN:}
+  mcp-shared-key: ${MCP_SHARED_KEY:}
+  mcp-tenants: ${MCP_TENANTS:}
+  mcp-writes: ${MCP_ALLOW_WRITES:false}
+  mcp-insecure-http: ${MCP_ALLOW_INSECURE_HTTP:false}
   ai-tenants: ${AI_TENANTS:}
   ai-daily-requests: ${AI_DAILY_REQUESTS:30}
   ai-input-price: ${AI_INPUT_USD_PER_MILLION:0}
