@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - name: Verify existing stdio and internal HTTP MCP transports
         run: npm ci --prefix integrations/mcp --no-audit --no-fund && npm test --prefix integrations/mcp
+      - name: Build the optional MCP adapter container
+        run: docker build -f integrations/mcp/Dockerfile -t edusphere-mcp:verification .
       - name: Build web and verify assistant record workflows
         working-directory: apps/web
         run: |
