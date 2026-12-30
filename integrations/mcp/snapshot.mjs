@@ -51,10 +51,11 @@ export function configure(mode, env) {
   if (!/^[A-Za-z0-9._~+\/-]+=*$/.test(token) || token.length > 16384) {
     throw new Error('Provide a valid short-lived sandbox access token via EDUSPHERE_MCP_ACCESS_TOKEN.');
   }
-  return {mode: 'sandbox', url: new URL(`/api/v1/t/${tenant}/dashboard`, origin), token};
+  return {mode: 'sandbox', url: new URL(`/api/v1/t/${tenant}/dashboard`, origin), token,
+    allowWrites: env.EDUSPHERE_MCP_ALLOW_WRITES === 'true'};
 }
 
-async function readJson(response) {
+export async function readJson(response, maximum = 32768) {
   let size = 0;
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Empty response.');
@@ -64,7 +65,7 @@ async function readJson(response) {
       const {done, value} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 32768) {
+      if (size > maximum) {
         await reader.cancel();
         throw new Error('Response too large.');
       }
